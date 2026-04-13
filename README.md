@@ -36,7 +36,12 @@ python manage.py serve
 
 `setup` asks for an [Alchemy API key](https://www.alchemy.com/) (free tier is fine) and your wallet address(es), writes a `.env`, and runs an initial scan. `serve` launches the dashboard at http://localhost:5000.
 
-On Windows you can also double-click `start.bat` after setup, or run `create_shortcut.ps1` once to put a desktop shortcut on your desktop.
+**Double-click launchers** — after the first install, you can skip the terminal:
+
+- Windows: double-click `start.bat` (or run `create_shortcut.ps1` once for a desktop shortcut).
+- macOS: double-click `start.command`. The first time, macOS may prompt you to allow it in *System Settings → Privacy & Security*. If Gatekeeper blocks it, run `xattr -d com.apple.quarantine start.command` once from Terminal.
+
+Both launchers auto-activate `./venv` if it exists, so you get the same environment as the manual `pip install`.
 
 ## What you'll see after setup
 
@@ -149,6 +154,8 @@ The web dashboard is under `backend/routes/` (Flask blueprints) + `frontend/` (p
 - **IPFS downloads keep failing** — the tool already tries five public gateways with fallback. If a specific CID is hot-rate-limited everywhere, spin up a local Kubo daemon (see above) and re-run `download-backups`.
 - **HTML art still shows errors offline** — run `localize-deps` and `fix-root-deps`. For fxhash pieces, also run `inject-seeds`. Check the per-item review panel in `tester.html` for specific missing assets.
 - **Dashboard loads blank** — `backend/data/collection.db` doesn't exist yet. Any `python manage.py` invocation creates it.
+- **macOS: "start.command cannot be opened"** — Gatekeeper is blocking the script. One-time fix: `xattr -d com.apple.quarantine start.command`, then double-click again.
+- **macOS: "Open Folder" button in the dashboard does nothing** — make sure you're on the latest commit (the cross-platform fix uses `open` on macOS and `xdg-open` on Linux; the original shipped as Windows-only).
 
 ## License
 

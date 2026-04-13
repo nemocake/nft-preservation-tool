@@ -1,12 +1,15 @@
 """Unified HTTP layer for the fetch pipeline.
 
 Provides fetch(), stream_download(), head_probe(), and download_to_cache()
-with Arweave TLS workaround (curl subprocess) and consistent User-Agent.
+with Arweave TLS workaround (curl subprocess on Windows) and a consistent
+User-Agent.
 """
 
 import os
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from io import BytesIO
@@ -24,10 +27,18 @@ UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
 # ---------------------------------------------------------------------------
 # Arweave TLS workaround — Python's requests/urllib3 take 70-140s to connect
 # to arweave.net on Windows due to TLS negotiation issues. curl works in <1s.
+# On macOS/Linux, requests connects to arweave.net fine, so we skip the
+# subprocess hop entirely unless the user explicitly opts in with
+# FORCE_CURL_ARWEAVE=1 (useful for testing the curl path cross-platform).
 # ---------------------------------------------------------------------------
 
 _original_requests_get = requests.get
 _original_requests_head = requests.head
+
+_USE_CURL_FOR_ARWEAVE = (
+    (sys.platform == 'win32' or os.environ.get('FORCE_CURL_ARWEAVE') == '1')
+    and shutil.which('curl') is not None
+)
 
 
 def is_arweave(url):
@@ -107,18 +118,18 @@ def fetch(url, **kwargs):
     elif 'User-Agent' not in kwargs['headers']:
         kwargs['headers']['User-Agent'] = UA
 
-    if is_arweave(url):
+    if is_arweave(url) and _USE_CURL_FOR_ARWEAVE:
         count('http.arweave_fetch')
         return curl_get(url, timeout=kwargs.pop('timeout', 30), **kwargs)
     return _original_requests_get(url, **kwargs)
 
 
 def head(url, **kwargs):
-    """Smart HTTP HEAD — routes Arweave through curl."""
+    """Smart HTTP HEAD — routes Arweave through curl on Windows for TLS perf."""
     if 'headers' not in kwargs:
         kwargs['headers'] = {'User-Agent': UA}
 
-    if is_arweave(url):
+    if is_arweave(url) and _USE_CURL_FOR_ARWEAVE:
         return curl_get(url, timeout=kwargs.pop('timeout', 10), **kwargs)
     return _original_requests_head(url, **kwargs)
 

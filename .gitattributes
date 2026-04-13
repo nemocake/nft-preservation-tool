@@ -1,0 +1,23 @@
+# Auto-detect text files and normalize line endings on checkin.
+* text=auto
+
+# Force LF for files that must run on Unix (macOS / Linux).
+*.sh         text eol=lf
+*.command    text eol=lf
+
+# Force CRLF for Windows-only files.
+*.bat        text eol=crlf
+*.ps1        text eol=crlf
+
+# Python — LF everywhere; Python doesn't care but linters prefer LF.
+*.py         text eol=lf
+
+# Treat these as binary so Git doesn't try to normalize them.
+*.ttf        binary
+*.png        binary
+*.jpg        binary
+*.jpeg       binary
+*.gif        binary
+*.webp       binary
+*.ico        binary
+*.db         binary

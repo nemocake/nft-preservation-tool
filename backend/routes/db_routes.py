@@ -149,8 +149,9 @@ def get_media(item_id):
 
 @db_bp.route('/collection/<int:item_id>/open-folder', methods=['POST'])
 def open_folder(item_id):
-    """Open backup folder in OS file explorer."""
+    """Open backup folder in OS file explorer (Windows / macOS / Linux)."""
     import subprocess
+    import sys
     from backend.config import COLLECTION_DIR, BACKUP_DIRS
 
     conn = get_db()
@@ -171,7 +172,19 @@ def open_folder(item_id):
     if not os.path.isdir(folder):
         return jsonify({'error': 'Folder not found'}), 404
 
-    subprocess.Popen(['explorer', folder])
+    # Dispatch to the native file manager for each platform.
+    if sys.platform == 'win32':
+        cmd = ['explorer', folder]
+    elif sys.platform == 'darwin':
+        cmd = ['open', folder]
+    else:
+        cmd = ['xdg-open', folder]
+
+    try:
+        subprocess.Popen(cmd)
+    except FileNotFoundError:
+        return jsonify({'error': f'File manager not available ({cmd[0]})'}), 500
+
     return jsonify({'ok': True, 'path': folder})
 
 

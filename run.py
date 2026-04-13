@@ -1,5 +1,5 @@
 """
-NFT Metadata Tool - Development Server
+NFT Preservation Tool — development server.
 Run this file to start the application locally.
 """
 import sys
@@ -12,7 +12,7 @@ from backend.app import app
 
 if __name__ == '__main__':
     print("=" * 50)
-    print("NFT Metadata Tool")
+    print("NFT Preservation Tool")
     print("=" * 50)
     print("Starting server at http://localhost:5000")
     print("Press Ctrl+C to stop")
