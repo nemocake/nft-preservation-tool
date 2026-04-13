@@ -157,6 +157,14 @@ The web dashboard is under `backend/routes/` (Flask blueprints) + `frontend/` (p
 - **macOS: "start.command cannot be opened"** — Gatekeeper is blocking the script. One-time fix: `xattr -d com.apple.quarantine start.command`, then double-click again.
 - **macOS: "Open Folder" button in the dashboard does nothing** — make sure you're on the latest commit (the cross-platform fix uses `open` on macOS and `xdg-open` on Linux; the original shipped as Windows-only).
 
+## Security & privacy
+
+- This tool never asks for private keys, seed phrases, or signatures.
+- Everything runs on your machine at `localhost:5000` — no cloud, no telemetry.
+- Your Alchemy API key and collection database stay in the project folder.
+
+See [SECURITY.md](./SECURITY.md) for the full trust model.
+
 ## License
 
 MIT. See [LICENSE](./LICENSE).
