@@ -1,0 +1,68 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+ENV/
+env/
+
+# Environment variables
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Output files
+*.json
+!requirements.txt
+
+# Screenshots
+*.png
+
+# Backup media (13GB+ artwork files — host on Google Drive separately)
+backups/
+
+# Database (contains collection data — distribute separately)
+backend/data/*.db
+backend/data/*.db-shm
+backend/data/*.db-wal
+nft_metadata.db
+
+# Playwright MCP
+.playwright-mcp/
+
+# Data artifacts
+download_log.txt
+fxhash_backups.txt
+fxhash_folders.txt
+needs_review_dump.txt
+lr-collection-data.zip
+collection_metadata.json

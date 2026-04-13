@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NFT Metadata Tool</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <!-- Live Price Ticker -->
+    <div class="price-ticker" id="price-ticker">
+        <div class="price-ticker-item" id="ticker-eth">
+            <span class="ticker-symbol">ETH</span>
+            <span class="ticker-price" id="ticker-eth-price">--</span>
+            <span class="ticker-change" id="ticker-eth-change"></span>
+        </div>
+        <div class="price-ticker-item" id="ticker-xtz">
+            <span class="ticker-symbol">XTZ</span>
+            <span class="ticker-price" id="ticker-xtz-price">--</span>
+            <span class="ticker-change" id="ticker-xtz-change"></span>
+        </div>
+        <span class="ticker-updated" id="ticker-updated"></span>
+    </div>
+
+    <div class="app-container">
+        <!-- Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <h1 class="app-title">NFT Metadata Tool</h1>
+
+            <!-- Mode Toggle -->
+            <div class="mode-toggle">
+                <button class="mode-btn" data-mode="collection" id="btn-collection-mode">Collection</button>
+                <button class="mode-btn" data-mode="valuation" id="btn-valuation-mode" style="display:none">Valuation</button>
+                <button class="mode-btn active" data-mode="wallet" id="btn-wallet-mode">Wallet Tracker</button>
+                <button class="mode-btn" data-mode="single" id="btn-single-mode">Single Lookup</button>
+                <a href="/tester.html" class="mode-btn" style="text-decoration:none;color:inherit">Backup / Tester</a>
+            </div>
+
+            <!-- Collection Filters -->
+            <div class="sidebar-section" id="collection-filters" style="display: none;">
+                <h2>Collection</h2>
+
+                <div class="form-group">
+                    <label for="collection-search">Search</label>
+                    <input type="text" id="collection-search" placeholder="Name, artist, platform...">
+                </div>
+
+                <div class="form-group">
+                    <label for="collection-chain-filter">Chain</label>
+                    <select id="collection-chain-filter">
+                        <option value="">All</option>
+                        <option value="ETH">Ethereum</option>
+                        <option value="XTZ">Tezos</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="collection-platform-filter">Platform</label>
+                    <select id="collection-platform-filter">
+                        <option value="">All</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="collection-medium-filter">Medium</label>
+                    <select id="collection-medium-filter">
+                        <option value="">All</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="collection-backup-filter">Backup Status</label>
+                    <select id="collection-backup-filter">
+                        <option value="">All</option>
+                        <option value="true">Backed Up</option>
+                        <option value="false">Not Backed Up</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="collection-category-filter">Category</label>
+                    <select id="collection-category-filter">
+                        <option value="">All</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="collection-custody-filter">Custody</label>
+                    <select id="collection-custody-filter">
+                        <option value="">All</option>
+                        <option value="in_vault">In Vault</option>
+                        <option value="out_vault">Out of Vault</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="collection-sort">Sort By</label>
+                    <select id="collection-sort-select">
+                        <option value="name">Name</option>
+                        <option value="artist">Artist</option>
+                        <option value="preservation_score">Preservation Score</option>
+                        <option value="acq_date">Acq Date</option>
+                        <option value="platform">Platform</option>
+                    </select>
+                </div>
+
+                <div class="collection-stats" id="collection-stats">
+                    <p><strong>Total:</strong> <span id="collection-total">0</span></p>
+                    <p><strong>Showing:</strong> <span id="collection-showing">0</span></p>
+                    <div class="preservation-summary" id="preservation-summary"></div>
+                </div>
+
+                <button class="btn-primary" id="btn-recompute" style="margin-top:6px;width:100%">Recompute Preservation Scores</button>
+                <button class="btn-primary" id="btn-export-collection" style="margin-top:6px;width:100%">Export CSV</button>
+
+                <!-- Pipeline Actions -->
+                <details class="import-controls">
+                    <summary>Pipeline Actions</summary>
+                    <div class="import-buttons">
+                        <button class="btn-small btn-import" id="btn-backfill-eth">Backfill ETH Metadata</button>
+                        <button class="btn-small btn-import" id="btn-backfill-xtz">Backfill XTZ Metadata</button>
+                        <button class="btn-small btn-import" data-source="clubnft">Scan Backup Folders</button>
+                        <button class="btn-small btn-import" id="btn-download-backups">Download Missing Media</button>
+                    </div>
+                    <div class="import-status" id="import-status"></div>
+                </details>
+            </div>
+
+            <!-- Valuation Filters -->
+            <div class="sidebar-section" id="valuation-filters" style="display: none;">
+                <h2>Valuation</h2>
+
+                <div class="form-group">
+                    <label for="val-search">Search</label>
+                    <input type="text" id="val-search" placeholder="Name, artist...">
+                </div>
+
+                <div class="form-group">
+                    <label for="val-edition-filter">Edition Type</label>
+                    <select id="val-edition-filter">
+                        <option value="">All</option>
+                        <option value="1/1">1/1 (Unique)</option>
+                        <option value="1/X">1/X (Editioned)</option>
+                        <option value="1/1/X">1/1/X (Long-form)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="val-sort">Sort By</label>
+                    <select id="val-sort">
+                        <option value="val_estimated_eth">Est. Value</option>
+                        <option value="acq_number">Acq Number</option>
+                        <option value="name">Name</option>
+                        <option value="artist">Artist</option>
+                        <option value="val_prev_crypto">Prev. Valuation</option>
+                        <option value="acq_price_usd">Acq Price</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Display Currency</label>
+                    <div class="val-currency-toggle" id="val-currency-toggle">
+                        <button class="toggle-btn active" data-mode="crypto">Crypto</button>
+                        <button class="toggle-btn" data-mode="usd">USD</button>
+                    </div>
+                </div>
+
+                <div class="val-sidebar-stats" id="val-sidebar-stats"></div>
+
+                <!-- Valuation Data Management -->
+                <details class="import-controls" id="val-data-mgmt">
+                    <summary>Data Management</summary>
+
+                    <div class="val-mgmt-section">
+                        <span class="val-mgmt-label">Run Valuations</span>
+                        <div class="import-buttons">
+                            <button class="btn-small btn-val-action" id="btn-val-eth">Valuate ETH</button>
+                            <button class="btn-small btn-val-action" id="btn-val-xtz">Valuate XTZ</button>
+                            <button class="btn-small btn-val-action btn-accent" id="btn-val-both">Valuate All</button>
+                        </div>
+                    </div>
+
+                    <div class="val-mgmt-section">
+                        <span class="val-mgmt-label">Snapshots</span>
+                        <div class="import-buttons">
+                            <button class="btn-small btn-val-action" id="btn-val-export">Export CSV</button>
+                            <button class="btn-small btn-val-action" id="btn-val-import-baseline">Import Q3 Baseline</button>
+                        </div>
+                    </div>
+
+                    <div class="val-mgmt-section">
+                        <span class="val-mgmt-label">Options</span>
+                        <div class="val-mgmt-options">
+                            <label class="val-option"><input type="checkbox" id="val-opt-dry-run"> Dry Run</label>
+                            <label class="val-option">
+                                Limit: <input type="number" id="val-opt-limit" min="1" max="2000" placeholder="All" style="width:60px">
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="val-task-status" id="val-task-status"></div>
+                </details>
+            </div>
+
+            <!-- Single NFT Lookup Form -->
+            <div class="sidebar-section" id="single-lookup-form" style="display: none;">
+                <h2>Single NFT Lookup</h2>
+
+                <div class="form-group">
+                    <label for="single-network">Network</label>
+                    <select id="single-network">
+                        <option value="ETH">Ethereum (ETH)</option>
+                        <option value="XTZ">Tezos (XTZ)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="single-contract">Contract Address</label>
+                    <input type="text" id="single-contract" placeholder="0x... or KT1...">
+                </div>
+
+                <div class="form-group">
+                    <label for="single-token">Token ID</label>
+                    <input type="text" id="single-token" placeholder="Enter token ID">
+                </div>
+
+                <button class="btn-primary" id="btn-fetch-single">Fetch Metadata</button>
+            </div>
+
+            <!-- Wallet Tracker Form -->
+            <div class="sidebar-section" id="wallet-tracker-form">
+                <h2>Wallet Tracker</h2>
+
+                <!-- Profile Section -->
+                <details class="profile-section" id="profile-section">
+                    <summary>Wallet Profile</summary>
+                    <div class="profile-content">
+                        <div class="form-group">
+                            <label for="alchemy-key">Alchemy API Key</label>
+                            <input type="password" id="alchemy-key" placeholder="Enter API key">
+                        </div>
+
+                        <div class="wallet-list-section">
+                            <h4>ETH Wallets</h4>
+                            <div id="eth-wallets-list" class="wallet-list"></div>
+                            <div class="wallet-add">
+                                <input type="text" id="new-eth-wallet" placeholder="0x...">
+                                <button class="btn-small" id="btn-add-eth">Add</button>
+                            </div>
+                        </div>
+
+                        <div class="wallet-list-section">
+                            <h4>XTZ Wallets</h4>
+                            <div id="xtz-wallets-list" class="wallet-list"></div>
+                            <div class="wallet-add">
+                                <input type="text" id="new-xtz-wallet" placeholder="tz1...">
+                                <button class="btn-small" id="btn-add-xtz">Add</button>
+                            </div>
+                        </div>
+                        <div style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px">
+                            <button class="btn-primary" id="btn-scan-all-wallets" style="width:100%">Scan All Wallets</button>
+                            <div id="scan-status" style="font-size:0.7rem;margin-top:4px;opacity:0.6"></div>
+                        </div>
+                    </div>
+                </details>
+
+                <!-- Single Wallet Mode -->
+                <div class="form-group" id="single-wallet-section">
+                    <label>
+                        <input type="checkbox" id="use-profile-toggle">
+                        Use Profile Wallets
+                    </label>
+                </div>
+
+                <div id="manual-wallet-inputs">
+                    <div class="form-group">
+                        <label for="wallet-network">Network</label>
+                        <select id="wallet-network">
+                            <option value="ETH">Ethereum (ETH)</option>
+                            <option value="XTZ">Tezos (XTZ)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="wallet-address">Wallet Address</label>
+                        <input type="text" id="wallet-address" placeholder="0x... or tz1...">
+                    </div>
+
+                    <div class="form-group" id="manual-alchemy-group">
+                        <label for="manual-alchemy-key">Alchemy API Key</label>
+                        <input type="password" id="manual-alchemy-key" placeholder="Enter API key">
+                    </div>
+                </div>
+
+                <!-- Date Range -->
+                <h3>Date Range</h3>
+                <div class="date-range">
+                    <div class="form-group">
+                        <label for="start-date">Start Date</label>
+                        <input type="date" id="start-date" value="2025-01-01">
+                    </div>
+                    <div class="form-group">
+                        <label for="end-date">End Date</label>
+                        <input type="date" id="end-date" value="2025-01-31">
+                    </div>
+                </div>
+
+                <!-- Options -->
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="historical-toggle">
+                        Include Historical Transfers
+                    </label>
+                </div>
+
+                <button class="btn-primary" id="btn-fetch-wallet">Fetch Wallet NFTs</button>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="main-content" id="main-content">
+            <!-- Loading indicator -->
+            <div class="status-container" id="status-container" style="display: none;">
+                <div class="status-header" id="status-header">
+                    <span class="status-icon">⏳</span>
+                    <span class="status-text" id="status-text">Loading...</span>
+                </div>
+                <div class="status-details" id="status-details"></div>
+            </div>
+
+            <!-- Welcome message -->
+            <div class="welcome-message" id="welcome-message">
+                <h2>Welcome to NFT Metadata Tool</h2>
+                <p>Use the sidebar to fetch NFTs from a wallet or look up a single NFT.</p>
+            </div>
+
+            <!-- Collection Display -->
+            <div id="collection-display" style="display: none;">
+                <!-- Stats Strip -->
+                <div class="stats-strip" id="stats-strip"></div>
+
+                <!-- Collection Table -->
+                <div class="collection-table-container">
+                    <table class="collection-table" id="collection-table">
+                        <thead>
+                            <tr>
+                                <th class="col-sortable" data-sort="preservation_score">Score <span class="scoring-info-btn" id="scoring-info-btn" title="How scores are calculated">?</span></th>
+                                <th class="col-sortable" data-sort="name">Name</th>
+                                <th class="col-sortable" data-sort="artist">Artist</th>
+                                <th class="col-sortable" data-sort="chain">Chain</th>
+                                <th class="col-sortable" data-sort="platform">Platform</th>
+                                <th class="col-sortable" data-sort="acq_date">Acq Date</th>
+                                <th>Price</th>
+                                <th>USD</th>
+                                <th>Owner</th>
+                                <th>Backup</th>
+                                <th>Media</th>
+                                <th>Token URI</th>
+                                <th>Image</th>
+                                <th>Animation</th>
+                                <th>Render</th>
+                            </tr>
+                        </thead>
+                        <tbody id="collection-table-body">
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Pagination -->
+                <div class="pagination" id="pagination"></div>
+            </div>
+
+            <!-- Valuation Display -->
+            <div id="valuation-display" style="display: none;">
+                <!-- Last Valued Label -->
+                <div class="val-last-run" id="val-last-run"></div>
+                <!-- Summary Cards -->
+                <div class="val-summary-cards" id="val-summary-cards"></div>
+
+                <!-- Valuation Breakdown Charts -->
+                <details class="val-breakdown-details" id="val-breakdown-details">
+                    <summary class="val-breakdown-toggle">Breakdown</summary>
+                    <div class="val-breakdown-grid" id="val-breakdown-grid">
+                        <div class="val-chart-card">
+                            <h4 class="val-chart-title">Portfolio by Edition Type</h4>
+                            <canvas id="chart-edition-type"></canvas>
+                        </div>
+                        <div class="val-chart-card">
+                            <h4 class="val-chart-title">Valuation Methods</h4>
+                            <canvas id="chart-methods"></canvas>
+                        </div>
+                        <div class="val-chart-card">
+                            <h4 class="val-chart-title">Chain Split</h4>
+                            <canvas id="chart-chain-split"></canvas>
+                        </div>
+                        <div class="val-chart-card val-chart-wide">
+                            <h4 class="val-chart-title">Top 10 Holdings</h4>
+                            <canvas id="chart-top-holdings"></canvas>
+                        </div>
+                        <div class="val-chart-card val-chart-wide">
+                            <h4 class="val-chart-title">Top Gainers & Losers</h4>
+                            <canvas id="chart-gainers-losers"></canvas>
+                        </div>
+                        <div class="val-chart-card val-chart-wide">
+                            <h4 class="val-chart-title">Value by Artist (Top 10)</h4>
+                            <canvas id="chart-by-artist"></canvas>
+                        </div>
+                    </div>
+                </details>
+
+                <!-- Valuation Table -->
+                <div class="collection-table-container">
+                    <table class="collection-table valuation-table" id="valuation-table">
+                        <thead>
+                            <tr>
+                                <th class="val-sortable" data-sort="acq_number">#</th>
+                                <th class="val-sortable" data-sort="name">Name</th>
+                                <th class="val-sortable" data-sort="artist">Artist</th>
+                                <th class="val-sortable" data-sort="edition_type">Type</th>
+                                <th class="val-sortable" data-sort="acq_price_usd">Acq Price</th>
+                                <th class="val-sortable" data-sort="val_estimated_eth">Est. Value</th>
+                                <th class="val-sortable" data-sort="val_prev_crypto">Prev. Val</th>
+                                <th class="val-sortable" data-sort="val_floor_eth">Floor</th>
+                                <th class="val-sortable" data-sort="val_best_bid_eth">Best Bid</th>
+                                <th class="val-sortable" data-sort="val_last_sale_eth">Last Sale</th>
+                                <th>Method <span class="scoring-info-btn" id="valuation-info-btn" title="How valuations are calculated">?</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="valuation-table-body">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Item Detail Panel -->
+            <div class="detail-overlay" id="detail-overlay" style="display: none;">
+                <div class="detail-panel">
+                    <button class="detail-close" id="detail-close">&times;</button>
+                    <div class="detail-content" id="detail-content"></div>
+                </div>
+            </div>
+
+            <!-- Single NFT Display -->
+            <div id="single-nft-display" style="display: none;">
+                <!-- Will be populated by JS -->
+            </div>
+
+            <!-- Wallet NFTs Display -->
+            <div id="wallet-nfts-display" style="display: none;">
+                <!-- Action Bar -->
+                <div class="action-bar" id="action-bar">
+                    <div class="action-info">
+                        <span id="nft-count">0 NFTs</span>
+                        <label>
+                            <input type="checkbox" id="show-hidden-toggle">
+                            Show Hidden
+                        </label>
+                    </div>
+                    <div class="action-buttons">
+                        <button class="btn-secondary" id="btn-review-na" style="display: none;">Review N/A Prices</button>
+                        <button class="btn-secondary" id="btn-export-all">Export All</button>
+                        <button class="btn-secondary" id="btn-view-selected" disabled>View Selected (0)</button>
+                        <button class="btn-primary" id="btn-export-selected" disabled>Export Selected</button>
+                    </div>
+                </div>
+
+                <!-- NFT Grid -->
+                <div class="nft-grid" id="nft-grid">
+                    <!-- NFT cards will be inserted here -->
+                </div>
+            </div>
+
+            <!-- Candidate Review Panel -->
+            <div id="candidate-panel" style="display: none;">
+                <div class="candidate-header">
+                    <h2>Review N/A Prices</h2>
+                    <div class="candidate-controls">
+                        <label for="candidate-time-window">Window:</label>
+                        <select id="candidate-time-window">
+                            <option value="1">1h</option>
+                            <option value="6">6h</option>
+                            <option value="12">12h</option>
+                            <option value="24" selected>24h</option>
+                            <option value="48">48h</option>
+                        </select>
+                        <button class="btn-primary" id="btn-scan-candidates">Scan for Candidates</button>
+                        <button class="btn-secondary" id="btn-close-candidates">Close</button>
+                    </div>
+                </div>
+                <div class="candidate-status" id="candidate-status" style="display: none;">
+                    <span id="candidate-status-text">Scanning...</span>
+                </div>
+                <div id="candidate-list">
+                    <p class="candidate-empty">Click "Scan for Candidates" to search for matching transactions.</p>
+                </div>
+                <div class="candidate-footer" id="candidate-footer" style="display: none;">
+                    <span id="candidate-pairing-count">0 pairings selected</span>
+                    <button class="btn-primary" id="btn-apply-pairings" disabled>Apply Pairings</button>
+                </div>
+            </div>
+
+            <!-- Selected NFTs View -->
+            <div id="selected-view" style="display: none;">
+                <div class="selected-header">
+                    <h2>Selected NFTs</h2>
+                    <button class="btn-secondary" id="btn-close-selected">Close</button>
+                </div>
+                <div class="selected-table-container">
+                    <table class="selected-table" id="selected-table">
+                        <thead>
+                            <tr>
+                                <th>Acquisition Date</th>
+                                <th>Artwork Title</th>
+                                <th>Inflow Tx</th>
+                                <th>Acquisition Tx</th>
+                                <th>Token ID</th>
+                                <th>Contract Address</th>
+                                <th>Price (Crypto)</th>
+                                <th>Price (USD)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="selected-table-body">
+                        </tbody>
+                    </table>
+                </div>
+                <button class="btn-primary" id="btn-download-selected">Download CSV</button>
+            </div>
+        </main>
+    </div>
+
+    <!-- NFT Details Modal -->
+    <div class="modal-overlay" id="modal-overlay" style="display: none;">
+        <div class="modal" id="nft-modal">
+            <button class="modal-close" id="modal-close">&times;</button>
+            <div class="modal-content" id="modal-content">
+                <!-- Will be populated by JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Scoring System Modal -->
+    <div class="modal-overlay" id="scoring-modal-overlay" style="display: none;">
+        <div class="modal scoring-modal">
+            <button class="modal-close" id="scoring-modal-close">&times;</button>
+            <div class="modal-content">
+                <h2>Preservation Scoring System</h2>
+                <p class="scoring-intro">Each NFT is scored on a 0-100 scale across 5 factors, measuring how well-preserved and accessible the artwork is.</p>
+
+                <div class="scoring-factors">
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">Storage Durability</span>
+                            <span class="factor-weight">40 pts</span>
+                        </div>
+                        <p>Where the content lives. On-chain storage is the most durable, followed by Arweave (permanent), IPFS (needs pinning), and HTTPS (centralized). A "weakest link" penalty applies — if the token URI is on a centralized server, the entire chain is fragile regardless of where the media lives.</p>
+                        <div class="factor-tiers">
+                            <span class="tier tier-4">On-chain</span>
+                            <span class="tier tier-3">Arweave</span>
+                            <span class="tier tier-2">IPFS</span>
+                            <span class="tier tier-1">HTTPS</span>
+                            <span class="tier tier-0">Missing</span>
+                        </div>
+                    </div>
+
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">Local Backup</span>
+                            <span class="factor-weight">25 pts</span>
+                        </div>
+                        <p>Whether we have actual files downloaded locally. Full media backup scores highest, metadata-only gets partial credit, and HTML index matches get minimal credit.</p>
+                        <div class="factor-tiers">
+                            <span class="tier tier-4">Full media (25)</span>
+                            <span class="tier tier-2">Metadata only (10)</span>
+                            <span class="tier tier-1">HTML index (5)</span>
+                            <span class="tier tier-0">None (0)</span>
+                        </div>
+                    </div>
+
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">Metadata Completeness</span>
+                            <span class="factor-weight">20 pts</span>
+                        </div>
+                        <p>How complete the record is. Checks for: name, artist, platform, description, contract address, token ID, chain, medium, edition info, acquisition date, acquisition price, curatorial notes, category, render URL, and token URI.</p>
+                    </div>
+
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">Media Accessibility</span>
+                            <span class="factor-weight">15 pts</span>
+                        </div>
+                        <p>Can we actually reach the content? Local backup guarantees full accessibility (15 pts). Having reachable URLs without local backup gets partial credit (10 pts).</p>
+                    </div>
+
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">Custody</span>
+                            <span class="factor-weight">5 pts</span>
+                        </div>
+                        <p>Whether the NFT is in our vault. In-vault items have direct control and can be actively protected. External holders score lower, burned tokens get minimal credit.</p>
+                        <div class="factor-tiers">
+                            <span class="tier tier-4">In vault (5)</span>
+                            <span class="tier tier-1">External (2)</span>
+                            <span class="tier tier-0">Burned (1)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="scoring-formula">
+                    <strong>Formula:</strong> Raw total is out of 105, scaled to 0-100.
+                    <code>score = (durability + backup + completeness + accessibility + custody) / 105 * 100</code>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Valuation Methodology Modal -->
+    <div class="modal-overlay" id="valuation-modal-overlay" style="display: none;">
+        <div class="modal scoring-modal">
+            <button class="modal-close" id="valuation-modal-close">&times;</button>
+            <div class="modal-content">
+                <h2>Valuation Methodology</h2>
+                <p class="scoring-intro">Each item is valued using live market data from the <strong>Raster API</strong>, applying edition-type-specific logic. Values are in the item's native currency (ETH or XTZ) with USD conversion at the snapshot price recorded during each valuation run.</p>
+
+                <h3 style="margin-top:1.2rem;margin-bottom:0.5rem;font-size:0.85rem;text-transform:uppercase;letter-spacing:0.05em;opacity:0.7">Valuation by Edition Type</h3>
+
+                <div class="scoring-factors">
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">1/1/X &mdash; Long-form Collection Pieces</span>
+                            <span class="factor-weight">e.g. Fidenza #575</span>
+                        </div>
+                        <p>Unique tokens from generative collections. Valued using the <strong>collection floor price</strong>, optionally multiplied by a trait rarity multiplier from the Q3 benchmark spreadsheet.</p>
+                        <div class="val-hierarchy">
+                            <span class="val-step">1. Floor x Trait</span>
+                            <span class="val-step">2. Floor Only</span>
+                            <span class="val-step">3. Last Sale (decayed)</span>
+                            <span class="val-step">4. Bid</span>
+                            <span class="val-step">5. Manual</span>
+                        </div>
+                    </div>
+
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">1/X &mdash; Editioned Pieces</span>
+                            <span class="factor-weight">e.g. 1/40</span>
+                        </div>
+                        <p>Editioned artworks. Interpolated from available signals &mdash; recent sales carry the most weight, averaged with current floor or bid when available.</p>
+                        <div class="val-hierarchy">
+                            <span class="val-step">1. Sale + Floor avg</span>
+                            <span class="val-step">2. Sale + Bid avg</span>
+                            <span class="val-step">3. Decayed Sale + Floor avg</span>
+                            <span class="val-step">4. Floor + Manual avg</span>
+                            <span class="val-step">5. Manual</span>
+                        </div>
+                    </div>
+
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">1/1 &mdash; Unique Artworks</span>
+                            <span class="factor-weight">Hardest to value</span>
+                        </div>
+                        <p>One-of-one pieces valued using artist-level comparables. Own token sales take priority, then the cheapest listed 1/1 by the same artist, then recent artist 1/1 sales. Bids are deprioritized due to prevalent lowball bot offers.</p>
+                        <div class="val-hierarchy">
+                            <span class="val-step">1. Last Sale</span>
+                            <span class="val-step">2. Artist Cheapest 1/1</span>
+                            <span class="val-step">3. Artist 1/1 Sale</span>
+                            <span class="val-step">4. Bid</span>
+                            <span class="val-step">5. Manual</span>
+                        </div>
+                    </div>
+                </div>
+
+                <h3 style="margin-top:1.2rem;margin-bottom:0.5rem;font-size:0.85rem;text-transform:uppercase;letter-spacing:0.05em;opacity:0.7">Method Labels</h3>
+
+                <div class="scoring-factors">
+                    <div class="scoring-factor" style="padding:0.75rem">
+                        <table class="val-method-table">
+                            <tr><td><span class="method-badge">Floor x Trait</span></td><td>Collection floor price multiplied by trait rarity multiplier</td></tr>
+                            <tr><td><span class="method-badge">Last Sale</span></td><td>Most recent sale price (within ~6 months, full weight)</td></tr>
+                            <tr><td><span class="method-badge">Sale (Decayed)</span></td><td>Older sale price with exponential decay (365-day half-life), blended toward previous valuation</td></tr>
+                            <tr><td><span class="method-badge">Sale+Floor</span></td><td>Average of recent sale and current floor price</td></tr>
+                            <tr><td><span class="method-badge">Sale+Bid</span></td><td>Average of recent sale and best bid</td></tr>
+                            <tr><td><span class="method-badge">Decayed+Floor</span></td><td>Average of decay-adjusted sale and current floor</td></tr>
+                            <tr><td><span class="method-badge">Floor+Manual</span></td><td>Average of current floor and Q3 manual valuation</td></tr>
+                            <tr><td><span class="method-badge">Artist Floor</span></td><td>Cheapest listed 1/1 by the same artist (capped at 10x previous valuation)</td></tr>
+                            <tr><td><span class="method-badge">Artist Sale</span></td><td>Recent 1/1 sale by the same artist</td></tr>
+                            <tr><td><span class="method-badge">Artist (Decayed)</span></td><td>Older artist 1/1 sale with exponential decay applied</td></tr>
+                            <tr><td><span class="method-badge">Bid</span></td><td>Best current bid (skipped if &lt;5% of previous valuation)</td></tr>
+                            <tr><td><span class="method-badge">Manual</span></td><td>Carried forward from Q3 '25 benchmark spreadsheet &mdash; no live market signal found</td></tr>
+                        </table>
+                    </div>
+                </div>
+
+                <h3 style="margin-top:1.2rem;margin-bottom:0.5rem;font-size:0.85rem;text-transform:uppercase;letter-spacing:0.05em;opacity:0.7">Filters &amp; Safeguards</h3>
+
+                <div class="scoring-factors">
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">Outlier Protection</span>
+                        </div>
+                        <p><strong>Suspicious sales</strong> below 5% of previous valuation are filtered out (catches internal transfers and wash trades). <strong>Lowball bids</strong> below 5% of previous valuation are skipped. <strong>Artist comparables</strong> above 10x previous valuation are rejected (catches mislisted pieces skewing all works by that artist).</p>
+                    </div>
+
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">Sale Decay</span>
+                        </div>
+                        <p>Older sales lose relevance over time. A 365-day exponential half-life is applied: a sale from 6 months ago carries ~70% weight, 1 year ~50%, 2 years ~25%. Decayed values blend the sale price toward the previous manual valuation based on this weight.</p>
+                    </div>
+
+                    <div class="scoring-factor">
+                        <div class="factor-header">
+                            <span class="factor-name">Data Sources</span>
+                        </div>
+                        <p><strong>Raster API</strong> (kit.raster.art) for ETH and XTZ market data &mdash; floors, bids, sales, artist listings. <strong>CoinGecko API</strong> for live ETH/XTZ prices and snapshot recording. <strong>Q3 '25 CSV</strong> as the manual baseline with frozen crypto prices (ETH $4,238.67, XTZ $0.67).</p>
+                    </div>
+                </div>
+
+                <div class="scoring-formula">
+                    <strong>Price Toggle:</strong> Switch between <em>Crypto</em> (native ETH/XTZ values, % change vs Q3 valuation) and <em>USD</em> (converted at live price, % gain/loss vs acquisition cost basis).
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="js/chart.min.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

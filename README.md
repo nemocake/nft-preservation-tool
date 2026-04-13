@@ -1,0 +1,155 @@
+# NFT Preservation Tool
+
+A local-first tool for archiving your NFT collection. Scan your Ethereum and Tezos wallets, enrich each piece with on-chain metadata, download the actual artwork files to disk, rewrite HTML/JS art to run offline, and score every item on a five-factor preservation scale. Everything lives on your machine — your keys, your data, your art.
+
+> `docs/dashboard.png` — screenshot placeholder; add one after first launch.
+
+## Who this is for
+
+Collectors of on-chain art who want a real offline archive, not a marketplace view. If you own generative HTML pieces on fxhash, Art Blocks, Bright Moments, or onchfs — or you just want to know which of your NFTs are actually safe if the hosting service goes dark — this tool maps the risk and helps you fix it. ETH (ERC-721 + ERC-1155) and XTZ (FA2) today.
+
+## Quick start
+
+Windows:
+
+```bat
+git clone https://github.com/nemocake/nft-preservation-tool.git
+cd nft-preservation-tool
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+python manage.py setup
+python manage.py serve
+```
+
+macOS / Linux:
+
+```bash
+git clone https://github.com/nemocake/nft-preservation-tool.git
+cd nft-preservation-tool
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+python manage.py setup
+python manage.py serve
+```
+
+`setup` asks for an [Alchemy API key](https://www.alchemy.com/) (free tier is fine) and your wallet address(es), writes a `.env`, and runs an initial scan. `serve` launches the dashboard at http://localhost:5000.
+
+On Windows you can also double-click `start.bat` after setup, or run `create_shortcut.ps1` once to put a desktop shortcut on your desktop.
+
+## What you'll see after setup
+
+- **Immediately**: every NFT your wallet has ever received, with names, artists where we can resolve them, platform tags, and the raw `token_uri`. Preservation scores start low because nothing has been enriched or backed up yet.
+- **After `backfill-eth` / `backfill-xtz`**: metadata filled in (descriptions, media URLs, editions), platform and medium auto-classified, durability scores populated based on whether storage is on-chain, Arweave, IPFS, or plain HTTPS.
+- **After `download-backups` + `localize-deps`**: artwork files living under `backups/`, HTML pieces with their JS dependencies rewritten to local paths. Preservation scores jump into the 80s–100s for pieces you've fully archived.
+
+Setup is non-blocking — you don't need to run the whole pipeline before browsing. Layer on enrichment and backups as you go.
+
+## The full pipeline
+
+Each command is idempotent and safe to re-run. `--limit N` caps work, `--dry-run` previews without writing, `--force` re-processes already-complete items.
+
+| Step | Command | What it does |
+|------|---------|--------------|
+| 1 | `scan-wallet [--skip-prices]` | Pull NFT inbound transfers for every configured wallet (Alchemy for ETH, TzKT for XTZ), upsert into SQLite, fetch acquisition prices. |
+| 2 | `backfill-eth [--limit N] [--force]` | Hydrate token URIs and metadata via Alchemy's `getNFTMetadata`. Then auto-classify platform (fxhash, Art Blocks, Foundation, etc.) and medium (image, video, HTML, 3D). |
+| 3 | `backfill-xtz [--limit N] [--force]` | Same, via TzKT. Includes `tezos-storage://` resolution for on-chain references. |
+| 4 | `init-backups` | Create a folder per NFT under `backups/` and drop a `token_uri.json` sidecar. Gives you the folder structure before any large downloads. |
+| 5 | `download-backups [--limit N] [--dry-run] [--missing-media]` | Download the actual artwork (image, animation, HTML). Falls back across five IPFS gateways, handles Arweave and `data:` URIs, respects size and rate limits. `--missing-media` narrows to items that have a folder but no artwork file yet — useful for targeted retries. |
+| 6 | `download-html [--dry-run] [--limit N]` | For software/generative pieces, fetch the rendered HTML specifically (separate from the image thumbnail). |
+| 7 | `localize-deps [--dry-run] [--limit N]` | Walk every downloaded HTML file, pull down external JS/CSS/font dependencies (p5.js, Three.js, CDN scripts, etc.), and rewrite the tags to local paths. This is what makes art truly offline-playable. |
+| 8 | `inject-seeds [--dry-run]` | For fxhash pieces, inject the on-chain iteration hash so the art regenerates identically offline. |
+| 9 | `fix-root-deps [--dry-run] [--limit N]` | Rewrite root-relative asset paths (`/assets/foo.js`) so backups work when opened outside a webserver. |
+| 10 | `scan-backups` | Reconcile the on-disk `backups/` tree with the database. Recognizes both tool-native folders and imported [ClubNFT](https://clubnft.com/) exports. |
+| 11 | `recompute-scores` | Recalculate preservation scores for every item. |
+| – | `stats` | One-screen summary of the collection. |
+| – | `backup-log` | Write a human-readable `BACKUP_LOG.txt` of per-item backup status. |
+| – | `serve` | Launch the dashboard. |
+
+Generative art pipeline for HTML/software pieces is effectively: `download-html` → `localize-deps` → `fix-root-deps` → `inject-seeds` (fxhash only) → `recompute-scores`.
+
+## Preservation scoring
+
+Each artwork gets a 0–100 score derived from five factors. Raw total is out of 103, scaled to 100.
+
+| Factor | Weight | Signal |
+|--------|--------|--------|
+| **Storage durability** | 40 pts | Where the token URI and media live. On-chain > Arweave > IPFS > HTTPS. A centralized `token_uri` caps the whole score (weakest-link penalty). |
+| **Local backup** | 25 pts | Full media on disk (25), metadata-only folder (10), HTML-index match only (5), nothing (0). |
+| **Metadata completeness** | 18 pts | 13 weighted fields: name, artist, contract, token ID, chain, platform, medium, edition, acquisition date/price, description, token URI, media URL. |
+| **Media accessibility** | 15 pts | Local file (15), URL that should resolve (10), nothing (0). |
+| **Custody** | 5 pts | In a configured `VAULT_*` address (5), held externally (2), burned (1), unknown (0). |
+
+A score in the 90s means on-chain or Arweave storage + a local backup + full metadata + in your vault. A score in the 20s means a centralized `token_uri` with no backup — the piece could disappear overnight if the hosting service goes down.
+
+## Configuration
+
+All settings live in `.env` (copy from `.env.example`, or let `setup` build it for you):
+
+**Required**
+- `ALCHEMY_API_KEY` — free at [alchemy.com](https://www.alchemy.com/); used for all Ethereum calls.
+- `WALLET_ETH` — your Ethereum wallet address(es), comma-separated for multiple.
+
+**Optional**
+- `WALLET_XTZ` — Tezos address(es). Omit if you have no Tezos NFTs (no API key needed for TzKT).
+- `VAULT_ETH`, `VAULT_XTZ` — long-term storage / cold wallets. Items held in these addresses get full custody credit.
+- `BACKUP_DIR` — where to store artwork files on disk. Defaults to `./backups`.
+- `COLLECTION_DIR` — override for a pre-organized ClubNFT export tree. Defaults to `BACKUP_DIR`.
+
+The SQLite database lives at `backend/data/collection.db` and is created on first run.
+
+## Optional: IPFS Kubo for rescue
+
+When public IPFS gateways all fail for a given CID, you can fall back to a local IPFS node. Install [Kubo](https://docs.ipfs.tech/install/command-line/), run `ipfs daemon` in a separate terminal, then:
+
+```
+python manage.py kubo check
+python manage.py kubo fetch <CID>
+python manage.py kubo rescue <item_id> [--type thumb|art]
+python manage.py kubo rescue-all [--limit N]
+```
+
+This is the last-resort recovery path for CIDs that aren't pinned on any public gateway.
+
+## Data model
+
+Three tables in SQLite (`backend/services/schema.sql`):
+
+- **`nfts`** — one row per NFT, keyed on `(contract_address, token_id, chain)`. Stores identity, metadata, acquisition history, backup status, preservation score, and custody info. `acquired_by_wallet` records which of your wallets received the token; `owner_address` tracks current ownership separately.
+- **`unmatched_backups`** — folders on disk that couldn't be matched to any NFT row, including a spam quarantine.
+- **`wallets`** — optional DB-side wallet registry (separate from `.env`), used by some routes.
+- **`import_log`** — audit trail of every scan / backfill / download run.
+
+## Architecture
+
+The interesting code is under `backend/services/`:
+
+- **`wallet_scan.py`, `ethereum.py`, `tezos.py`** — pull inbound NFT transfers from chain APIs.
+- **`backfill_metadata.py`** — hydrate token URIs, image/animation URLs, platform, medium.
+- **`backup_download.py`, `fetch/`** — IPFS/Arweave resolution, download with fallback, MIME detection.
+- **`fetch/pipeline.py`, `offline_backup.py`, `fetch/localize.py`** — HTML dependency crawling, rewriting to local paths, fxhash seed injection, Bright Moments inline-IPFS fixes.
+- **`preservation_v2.py`** — the five-factor scoring algorithm.
+- **`import_clubnft.py`** — reconcile on-disk backup folders with the database.
+- **`onchfs_resolver.py`, `price_service.py`, `image_service.py`** — specialized fetchers.
+
+The web dashboard is under `backend/routes/` (Flask blueprints) + `frontend/` (plain HTML/JS, no build step).
+
+## Tech stack
+
+- **Backend**: Python 3.10+, Flask, SQLite. No ORM.
+- **Frontend**: vanilla HTML / CSS / JS with bundled DOS-style fonts. No npm, no Node, no build step.
+- **APIs**: Alchemy (Ethereum metadata + transfers), TzKT (Tezos, no key required), public IPFS gateway chain, Arweave gateway, optional Etherscan for richer price data, optional local Kubo node for rescue.
+- **Storage**: SQLite for structured data, plain files on disk for artwork.
+
+## Troubleshooting
+
+- **"No wallets configured"** — your `.env` is missing `WALLET_ETH` or the address didn't parse. Re-run `python manage.py setup` or edit the file by hand.
+- **ETH scan returns nothing** — check `ALCHEMY_API_KEY` is a valid Alchemy key for mainnet (not a Polygon/Base key). The free tier is fine; check your dashboard rate limits if scans hang.
+- **IPFS downloads keep failing** — the tool already tries five public gateways with fallback. If a specific CID is hot-rate-limited everywhere, spin up a local Kubo daemon (see above) and re-run `download-backups`.
+- **HTML art still shows errors offline** — run `localize-deps` and `fix-root-deps`. For fxhash pieces, also run `inject-seeds`. Check the per-item review panel in `tester.html` for specific missing assets.
+- **Dashboard loads blank** — `backend/data/collection.db` doesn't exist yet. Any `python manage.py` invocation creates it.
+
+## License
+
+MIT. See [LICENSE](./LICENSE).

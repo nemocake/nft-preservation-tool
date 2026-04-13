@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backup Tester - NFT Metadata Tool</title>
+    <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/tester.css">
+</head>
+<body>
+    <!-- Top bar -->
+    <div class="tester-topbar">
+        <a href="/" class="tester-back">&lt; Collection</a>
+        <h1 class="tester-title">BACKUP TESTER</h1>
+        <div class="tester-progress">
+            <span id="progress-text">0 / 0 reviewed</span>
+            <div class="tester-progress-bar">
+                <div class="tester-progress-fill" id="progress-fill"></div>
+            </div>
+        </div>
+        <button class="btn-secondary" id="btn-backup-log" title="Generate BACKUP_LOG.txt">Export Log</button>
+    </div>
+
+    <div class="tester-layout">
+        <!-- Sidebar -->
+        <aside class="tester-sidebar">
+            <div class="tester-filters">
+                <h2>Filters</h2>
+                <div class="form-group">
+                    <label for="filter-medium">Medium</label>
+                    <select id="filter-medium">
+                        <option value="">All</option>
+                        <option value="Software">Software</option>
+                        <option value="Image">Image</option>
+                        <option value="Video">Video</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="filter-platform">Platform</label>
+                    <select id="filter-platform">
+                        <option value="">All</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="filter-status">Review Status</label>
+                    <select id="filter-status">
+                        <option value="">All</option>
+                        <option value="unreviewed">Unreviewed</option>
+                        <option value="ok">OK</option>
+                        <option value="needs_review">Needs Review</option>
+                        <option value="broken">Broken</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="filter-token-uri">Token URI</label>
+                    <select id="filter-token-uri">
+                        <option value="">All</option>
+                        <option value="has_file">Has token_uri.json</option>
+                        <option value="no_file">Missing token_uri.json</option>
+                        <option value="no_uri">No URI in DB</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="filter-media">Media Files</label>
+                    <select id="filter-media">
+                        <option value="">All</option>
+                        <option value="no_artwork">No artwork file</option>
+                        <option value="no_thumbnail">No thumbnail file</option>
+                        <option value="no_both">No artwork or thumbnail</option>
+                    </select>
+                </div>
+                <button class="btn-primary" id="btn-apply-filters">Apply Filters</button>
+                <button class="btn-primary batch-fetch-btn" id="btn-open-batch">Batch Fetch</button>
+            </div>
+
+            <!-- Batch Fetch Modal -->
+            <div class="note-modal-overlay" id="batch-modal-overlay" style="display:none;">
+                <div class="batch-modal">
+                    <div class="batch-modal-header">
+                        <h3>BATCH FETCH</h3>
+                        <button class="batch-modal-close" id="btn-batch-modal-close">×</button>
+                    </div>
+
+                    <div class="batch-modal-body">
+                        <div class="batch-modal-section">
+                            <div class="batch-section-label">SCOPE</div>
+                            <div class="batch-scope-options">
+                                <label class="batch-radio-row">
+                                    <input type="radio" name="batch-scope" value="filtered" checked>
+                                    <div class="batch-radio-content">
+                                        <div class="batch-radio-title">Current Filters</div>
+                                        <div class="batch-radio-desc">Use the filters selected in the sidebar</div>
+                                        <div class="batch-radio-count" id="scope-count-filtered">— items</div>
+                                    </div>
+                                </label>
+                                <label class="batch-radio-row">
+                                    <input type="radio" name="batch-scope" value="no_artwork">
+                                    <div class="batch-radio-content">
+                                        <div class="batch-radio-title">Missing Artwork</div>
+                                        <div class="batch-radio-desc">Items without any downloaded media file</div>
+                                        <div class="batch-radio-count" id="scope-count-no_artwork">— items</div>
+                                    </div>
+                                </label>
+                                <label class="batch-radio-row">
+                                    <input type="radio" name="batch-scope" value="unreviewed">
+                                    <div class="batch-radio-content">
+                                        <div class="batch-radio-title">Unreviewed</div>
+                                        <div class="batch-radio-desc">Items never reviewed in the tester</div>
+                                        <div class="batch-radio-count" id="scope-count-unreviewed">— items</div>
+                                    </div>
+                                </label>
+                                <label class="batch-radio-row">
+                                    <input type="radio" name="batch-scope" value="broken">
+                                    <div class="batch-radio-content">
+                                        <div class="batch-radio-title">Previously Broken</div>
+                                        <div class="batch-radio-desc">Items marked as broken — re-attempt fetch</div>
+                                        <div class="batch-radio-count" id="scope-count-broken">— items</div>
+                                    </div>
+                                </label>
+                                <label class="batch-radio-row">
+                                    <input type="radio" name="batch-scope" value="all">
+                                    <div class="batch-radio-content">
+                                        <div class="batch-radio-title">Entire Collection</div>
+                                        <div class="batch-radio-desc">Every item in the database</div>
+                                        <div class="batch-radio-count" id="scope-count-all">— items</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="batch-modal-section">
+                            <div class="batch-section-label">PARALLEL WORKERS</div>
+                            <div class="batch-worker-options">
+                                <button type="button" class="batch-worker-btn" data-workers="1">1x</button>
+                                <button type="button" class="batch-worker-btn" data-workers="2">2x</button>
+                                <button type="button" class="batch-worker-btn active" data-workers="3">3x</button>
+                                <button type="button" class="batch-worker-btn" data-workers="5">5x</button>
+                                <button type="button" class="batch-worker-btn" data-workers="10">10x</button>
+                            </div>
+                            <div class="batch-worker-hint" id="batch-worker-hint">Balanced speed and rate limit safety</div>
+                        </div>
+
+                        <div class="batch-modal-section">
+                            <div class="batch-section-label">OPTIONS</div>
+                            <label class="batch-checkbox-row">
+                                <input type="checkbox" id="batch-force-refetch">
+                                <span>Force re-fetch (overwrite existing files)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="batch-modal-footer">
+                        <div class="batch-modal-summary" id="batch-modal-summary">Select a scope above</div>
+                        <div class="batch-modal-buttons">
+                            <button class="btn-secondary" id="btn-batch-modal-cancel">Cancel</button>
+                            <button class="btn-primary" id="btn-batch-modal-start">Start Fetch</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live Batch Fetch Dashboard (full overlay) -->
+            <div class="batch-live-overlay" id="batch-live-overlay" style="display:none;">
+                <div class="batch-live-panel">
+                    <div class="batch-live-header">
+                        <h3 id="batch-live-title">BATCH FETCH RUNNING</h3>
+                        <div class="batch-live-meta">
+                            <span id="batch-live-elapsed">0s</span>
+                            <span id="batch-live-workers">—</span>
+                            <button class="batch-live-close" id="btn-batch-live-close">×</button>
+                        </div>
+                    </div>
+
+                    <div class="batch-live-progress">
+                        <div class="batch-progress-bar">
+                            <div class="batch-progress-fill" id="batch-progress-fill"></div>
+                        </div>
+                        <div class="batch-live-stats">
+                            <span id="batch-live-counter">0 / 0</span>
+                            <span class="batch-live-sep">·</span>
+                            <span class="batch-live-ok" id="batch-live-ok">0 OK</span>
+                            <span class="batch-live-sep">·</span>
+                            <span class="batch-live-failed" id="batch-live-failed">0 FAILED</span>
+                            <span class="batch-live-sep">·</span>
+                            <span id="batch-live-running">0 running</span>
+                        </div>
+                    </div>
+
+                    <div class="batch-live-body">
+                        <!-- Active workers section -->
+                        <div class="batch-live-section">
+                            <div class="batch-live-section-label">ACTIVE</div>
+                            <div class="batch-live-active-list" id="batch-live-active"></div>
+                        </div>
+
+                        <!-- Recent completed -->
+                        <div class="batch-live-section">
+                            <div class="batch-live-section-label">RECENT</div>
+                            <div class="batch-live-recent-list" id="batch-live-recent"></div>
+                        </div>
+
+                        <!-- Failures panel -->
+                        <div class="batch-live-section" id="batch-live-failures-section" style="display:none">
+                            <div class="batch-live-section-label batch-live-section-failed">FAILURES</div>
+                            <div class="batch-live-failures-list" id="batch-live-failures"></div>
+                        </div>
+                    </div>
+
+                    <div class="batch-live-footer">
+                        <button class="btn-secondary" id="btn-batch-live-minimize">Minimize</button>
+                        <button class="btn-primary" id="btn-batch-live-done" style="display:none">Done</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Minimized batch indicator -->
+            <div class="batch-mini-indicator" id="batch-mini-indicator" style="display:none">
+                <span id="batch-mini-text">0/0</span>
+                <button id="btn-batch-mini-expand">▲</button>
+            </div>
+
+            <!-- Legacy hidden elements kept for backward compat -->
+            <div id="batch-dashboard" style="display:none">
+                <div id="batch-stats"></div>
+                <div id="batch-log"></div>
+                <button id="btn-batch-close"></button>
+            </div>
+
+            <div class="tester-stats">
+                <h2>Stats</h2>
+                <div class="stat-row"><span>Total w/ Backup</span><span id="stat-total">--</span></div>
+                <div class="stat-row"><span>Reviewed</span><span id="stat-reviewed">--</span></div>
+                <div class="stat-row stat-ok"><span>OK</span><span id="stat-ok">--</span></div>
+                <div class="stat-row stat-review"><span>Needs Review</span><span id="stat-needs-review">--</span></div>
+                <div class="stat-row stat-broken"><span>Broken</span><span id="stat-broken">--</span></div>
+            </div>
+
+            <div class="tester-search">
+                <h2>Search</h2>
+                <div class="form-group">
+                    <input type="text" id="search-input" placeholder="Name or artist..." autocomplete="off">
+                </div>
+                <div class="search-results" id="search-results"></div>
+            </div>
+
+            <div class="tester-legend">
+                <h2>Shortcuts</h2>
+                <div class="legend-row"><kbd>&larr;</kbd> Previous</div>
+                <div class="legend-row"><kbd>&rarr;</kbd> Next</div>
+                <div class="legend-row"><kbd>1</kbd> Mark OK</div>
+                <div class="legend-row"><kbd>2</kbd> Needs Review</div>
+                <div class="legend-row"><kbd>3</kbd> Broken</div>
+                <div class="legend-row"><kbd>N</kbd> Add/Edit Note</div>
+                <div class="legend-row"><kbd>S</kbd> Skip Reviewed</div>
+            </div>
+        </aside>
+
+        <!-- Main content -->
+        <main class="tester-main">
+            <div class="tester-info-bar" id="info-bar">
+                <div class="info-position"><span id="info-index">--</span> / <span id="info-total">--</span></div>
+                <div class="info-name" id="info-name">--</div>
+                <div class="info-artist" id="info-artist">--</div>
+                <div class="info-meta">
+                    <span id="info-platform">--</span>
+                    <span class="info-medium-wrap">
+                        <span id="info-medium" class="editable-field" title="Click to change medium">--</span>
+                        <select id="info-medium-select" class="info-medium-select" style="display:none;">
+                            <option value="">--</option>
+                            <option value="Software">Software</option>
+                            <option value="Image">Image</option>
+                            <option value="Video">Video</option>
+                        </select>
+                    </span>
+                    <span id="info-ext">--</span>
+                </div>
+                <div class="info-ipfs-issue" id="info-ipfs-issue"></div>
+                <div class="info-status" id="info-status"></div>
+            </div>
+
+            <!-- Tab bar -->
+            <div class="tester-tabs">
+                <button class="tester-tab active" data-tab="artwork">Artwork</button>
+                <button class="tester-tab" data-tab="thumbnail">Thumbnail</button>
+                <button class="tester-tab" data-tab="metadata">Metadata</button>
+                <button class="tester-tab" data-tab="contents">Backup Contents</button>
+                <div class="tester-ratio-toggle">
+                    <button class="ratio-btn active" data-ratio="square" title="Square viewport">1:1</button>
+                    <button class="ratio-btn" data-ratio="portrait" title="Portrait viewport">3:4</button>
+                    <button class="ratio-btn" data-ratio="fill" title="Fill preview area">Fill</button>
+                </div>
+                <button class="tester-view-toggle" id="btn-view-toggle" title="Toggle split/tab view">Split View</button>
+            </div>
+
+            <!-- Tab panels -->
+            <div class="tester-tab-panels">
+                <div class="tester-tab-panel active" id="tab-artwork">
+                    <div class="tester-preview" id="preview-area">
+                        <div class="tester-empty">Apply filters or press &rarr; to start reviewing</div>
+                    </div>
+                </div>
+                <div class="tester-tab-panel" id="tab-thumbnail">
+                    <div class="tester-thumbnail" id="thumbnail-area">
+                        <div class="tester-empty">--</div>
+                    </div>
+                </div>
+                <div class="tester-tab-panel" id="tab-metadata">
+                    <div class="tester-metadata" id="metadata-area">
+                        <div class="tester-empty">--</div>
+                    </div>
+                </div>
+                <div class="tester-tab-panel" id="tab-contents">
+                    <div class="tester-contents" id="contents-area">
+                        <div class="folder-file-list" id="folder-file-list">
+                            <span class="folder-empty">--</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Error console -->
+            <div class="tester-console" id="error-console">
+                <div class="console-header">
+                    <span class="console-title">Console</span>
+                    <span class="console-count" id="error-count"></span>
+                    <button class="console-copy" id="btn-copy-errors" title="Copy errors">Copy</button>
+                    <button class="console-clear" id="btn-clear-errors" title="Clear">Clear</button>
+                    <button class="console-toggle" id="btn-toggle-console" title="Toggle console">_</button>
+                </div>
+                <div class="console-body" id="console-body"></div>
+            </div>
+
+            <div class="tester-controls">
+                <button class="btn-secondary" id="btn-prev">&lt; Prev</button>
+
+                <div class="tester-flag-buttons">
+                    <button class="flag-btn flag-ok" id="btn-ok" data-status="ok">
+                        <span class="flag-key">1</span> OK
+                    </button>
+                    <button class="flag-btn flag-review" id="btn-review" data-status="needs_review">
+                        <span class="flag-key">2</span> Review
+                    </button>
+                    <button class="flag-btn flag-broken" id="btn-broken" data-status="broken">
+                        <span class="flag-key">3</span> Broken
+                    </button>
+                </div>
+
+                <button class="btn-secondary" id="btn-note">Note</button>
+                <button class="btn-ipfs-issue" id="btn-ipfs-issue" title="Flag IPFS availability issue">IPFS Issue</button>
+                <button class="btn-refetch" id="btn-refetch">Re-fetch</button>
+                <button class="btn-patch" id="btn-patch">Patch</button>
+                <div class="refetch-log" id="refetch-log"></div>
+
+                <label class="skip-reviewed-label">
+                    <input type="checkbox" id="skip-reviewed"> Skip Reviewed
+                </label>
+
+                <button class="btn-secondary" id="btn-next">Next &gt;</button>
+            </div>
+
+            <!-- Refetch modal -->
+            <div class="note-modal-overlay" id="refetch-modal" style="display:none;">
+                <div class="refetch-modal">
+                    <h3 id="refetch-modal-title">Re-fetch</h3>
+                    <div class="refetch-modal-body" id="refetch-modal-body"></div>
+                    <div class="refetch-modal-token-uri" id="refetch-modal-uri"></div>
+                    <div class="note-modal-buttons">
+                        <button class="btn-primary" id="btn-refetch-confirm">Fetch</button>
+                        <button class="btn-secondary" id="btn-refetch-cancel">Cancel</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Patch modal -->
+            <div class="note-modal-overlay" id="patch-modal" style="display:none;">
+                <div class="refetch-modal">
+                    <h3>Patch Missing Files</h3>
+                    <div id="patch-scan-status" class="patch-status">Scanning...</div>
+                    <div id="patch-file-list" class="patch-file-list"></div>
+                    <div class="note-modal-buttons" id="patch-buttons" style="display:none;">
+                        <button class="btn-primary" id="btn-patch-fetch">Fetch All Missing</button>
+                        <button class="btn-secondary" id="btn-patch-close">Close</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Note modal -->
+            <div class="note-modal-overlay" id="note-modal" style="display:none;">
+                <div class="note-modal">
+                    <h3>Review Note</h3>
+                    <textarea id="note-text" rows="4" placeholder="Describe the issue..."></textarea>
+                    <div class="note-modal-buttons">
+                        <button class="btn-primary" id="btn-save-note">Save</button>
+                        <button class="btn-secondary" id="btn-cancel-note">Cancel</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- IPFS Issue modal -->
+            <div class="note-modal-overlay" id="ipfs-issue-modal" style="display:none;">
+                <div class="note-modal ipfs-issue-modal">
+                    <h3>IPFS Availability Issue</h3>
+                    <p class="ipfs-issue-desc">
+                        Content hosted on IPFS is no longer retrievable. This typically means
+                        the original pinner stopped hosting the data and no other IPFS node
+                        has a copy. Public gateways and direct Kubo peer lookups both failed.
+                    </p>
+                    <div class="ipfs-issue-options">
+                        <label><input type="radio" name="ipfs-issue" value="unpinned"> <strong>Unpinned</strong> — Content gone from IPFS network entirely</label>
+                        <label><input type="radio" name="ipfs-issue" value="gateway_only"> <strong>Gateway Issue</strong> — Gateways fail but Kubo may retrieve it</label>
+                        <label><input type="radio" name="ipfs-issue" value="partial"> <strong>Partial</strong> — Artwork loads but some assets (thumbnails, fonts, etc.) are missing</label>
+                        <label><input type="radio" name="ipfs-issue" value=""> <strong>Clear</strong> — Remove IPFS issue flag</label>
+                    </div>
+                    <div class="ipfs-issue-fallbacks">
+                        <h4>Potential Fallbacks</h4>
+                        <ul>
+                            <li>Screenshot the rendered artwork HTML as a thumbnail replacement</li>
+                            <li>Check marketplace caches (OpenSea, Objkt) for saved image copies</li>
+                            <li>Contact the artist — they may still have the original files to re-pin</li>
+                            <li>Use Kubo CLI: <code>python manage.py kubo rescue &lt;id&gt; --type thumb</code></li>
+                            <li>Check web archives (Wayback Machine) for cached gateway snapshots</li>
+                        </ul>
+                    </div>
+                    <div class="note-modal-buttons">
+                        <button class="btn-primary" id="btn-save-ipfs-issue">Save</button>
+                        <button class="btn-secondary" id="btn-cancel-ipfs-issue">Cancel</button>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="js/tester.js"></script>
+</body>
+</html>

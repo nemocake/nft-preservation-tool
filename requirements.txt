@@ -1,0 +1,11 @@
+# Backend
+Flask>=2.3.0
+flask-cors>=4.0.0
+requests>=2.31.0
+pillow>=10.0.0
+python-dotenv>=1.0.0
+
+# Optional - only needed if using Streamlit version
+# streamlit>=1.28.0
+# web3>=6.0.0
+# eth-utils>=2.3.0
