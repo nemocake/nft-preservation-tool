@@ -40,6 +40,11 @@ def init_db():
         # wallets and later transferred out, in which case owner_address should
         # reflect the new holder (not our scanning wallet).
         ('acquired_by_wallet', 'TEXT'),
+        # Raw creator/artist wallet address (tz1/KT1 for XTZ, 0x... for ETH).
+        # Populated from on-chain metadata. Stays populated even when we can't
+        # resolve a display name — the UI falls back to showing a shortened
+        # form of this so the column is never blank when we have any signal.
+        ('creator_address', 'TEXT'),
     ]:
         try:
             conn.execute(f"ALTER TABLE nfts ADD COLUMN {col} {typedef}")

@@ -604,6 +604,7 @@ a{color:#02b0f4}pre{background:#0a1a20;padding:1em;overflow-x:auto;font-size:.8e
         pricing_eth: 'Fetching ETH prices',
         fetching_xtz: 'Fetching XTZ transfers',
         upserting_xtz: 'Saving XTZ items',
+        resolving_artists: 'Resolving artist names',
         pricing_xtz: 'Fetching XTZ prices',
         classifying: 'Classifying platform / medium',
         init_folders: 'Initializing backup folders',
@@ -1654,7 +1655,7 @@ function renderCollectionTable() {
                     </div>
                 </td>
                 <td class="col-name" title="${escapeHTML(item.name)}">${vaultBadge}${escapeHTML(item.name || '')}</td>
-                <td class="col-artist">${escapeHTML(item.artist || '')}</td>
+                <td class="col-artist">${renderArtistCell(item)}</td>
                 <td class="col-chain"><span class="chain-badge chain-${item.chain || 'UNK'}">${item.chain || '?'}</span></td>
                 <td class="col-platform">${escapeHTML(item.platform || '')}</td>
                 <td class="col-date">${escapeHTML(item.acq_date ? item.acq_date.split('T')[0] : '')}</td>
@@ -1699,6 +1700,21 @@ function classifyUrlType(url) {
     if (url.includes('ipfs') || url.includes('/Qm') || url.includes('/bafy')) return { type: 'ipfs', native: false };
     if (url.includes('arweave.net')) return { type: 'arweave', native: false };
     return { type: 'https', native: true };
+}
+
+// Render the Artist column. Preference order: resolved name → shortened
+// creator address (e.g. tz1abc…xyz, muted with full address on hover) → blank.
+// The raw address is always saved in creator_address server-side, so even
+// when objkt / metadata can't resolve a display name, the column isn't empty.
+function renderArtistCell(item) {
+    const name = (item.artist || '').trim();
+    if (name) return escapeHTML(name);
+    const addr = (item.creator_address || '').trim();
+    if (!addr) return '';
+    const short = addr.length > 14
+        ? `${addr.slice(0, 8)}…${addr.slice(-4)}`
+        : addr;
+    return `<span class="artist-address" title="${escapeHTML(addr)}">${escapeHTML(short)}</span>`;
 }
 
 function renderUrlCell(url, details, fieldName) {
@@ -2223,7 +2239,7 @@ function renderValTable(items) {
             <tr data-id="${item.id}">
                 <td class="col-acq">${item.acq_number || ''}</td>
                 <td class="col-name" title="${escapeHTML(item.name || '')}">${escapeHTML(item.name || '')}</td>
-                <td class="col-artist">${escapeHTML(item.artist || '')}</td>
+                <td class="col-artist">${renderArtistCell(item)}</td>
                 <td class="col-type"><span class="edition-badge edition-${(item.edition_type || '').replace(/\//g, '')}">${escapeHTML(item.edition_type || '?')}</span></td>
                 <td class="col-price">${acqUsd ? '$' + acqUsd.toLocaleString() : '-'}</td>
                 <td class="col-val">${est ? fmt(est) : '<span class="na-text">-</span>'} ${changeHtml}</td>

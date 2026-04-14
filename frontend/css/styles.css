@@ -2706,6 +2706,17 @@ body {
     color: var(--accent-blue);
 }
 
+/* Artist column fallback — when no display name is resolved, we show the
+   raw creator address in a shortened, muted form with a hover tooltip for
+   the full value. Distinguishes it visually from resolved names so the
+   reader knows they're looking at a wallet, not a handle. */
+.artist-address {
+    color: var(--text-secondary);
+    font-style: italic;
+    font-size: 0.85em;
+    cursor: help;
+}
+
 /* Status line under the Alchemy key input — surfaces whether the key is
    persisted to .env, or whether a save failed. Small, unobtrusive. */
 .alchemy-key-status {

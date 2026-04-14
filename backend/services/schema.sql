@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS nfts (
     -- Core identity
     name TEXT NOT NULL,
     artist TEXT,
+    -- creator_address: raw tz1/KT1/0x creator wallet — authoritative on-chain,
+    -- always populated when findable, even when we can't resolve a name.
+    creator_address TEXT,
     platform TEXT,
     collection_name TEXT,
     description TEXT,

@@ -66,6 +66,7 @@ def _upsert_nft(conn, nft: dict, chain: str) -> bool:
 
     name = nft.get('name', '') or nft.get('title', '') or 'Unnamed'
     artist = nft.get('artist', '') or nft.get('creator', '') or ''
+    creator_address = nft.get('creator_address', '') or ''
     image = nft.get('image', '') or nft.get('image_url', '') or ''
     animation_url = nft.get('animation_url', '')
     file_type = nft.get('file_type', 'Other')
@@ -98,6 +99,7 @@ def _upsert_nft(conn, nft: dict, chain: str) -> bool:
                     ELSE name
                 END,
                 artist = COALESCE(NULLIF(?, ''), artist),
+                creator_address = COALESCE(NULLIF(?, ''), creator_address),
                 metadata_image = COALESCE(NULLIF(?, ''), metadata_image),
                 metadata_animation_url = COALESCE(NULLIF(?, ''), metadata_animation_url),
                 metadata_external_url = COALESCE(NULLIF(?, ''), metadata_external_url),
@@ -119,7 +121,7 @@ def _upsert_nft(conn, nft: dict, chain: str) -> bool:
                 updated_at = datetime('now')
             WHERE id = ?
         """, (name, name, name, name,
-              artist, image, animation_url,
+              artist, creator_address, image, animation_url,
               external_url, metadata_name, metadata_description, iteration_hash,
               file_type,
               collection_name, platform, token_uri, description,
@@ -133,7 +135,7 @@ def _upsert_nft(conn, nft: dict, chain: str) -> bool:
     else:
         conn.execute("""
             INSERT INTO nfts (
-                contract_address, token_id, chain, name, artist,
+                contract_address, token_id, chain, name, artist, creator_address,
                 metadata_image, metadata_animation_url,
                 metadata_external_url, metadata_name, metadata_description,
                 iteration_hash,
@@ -142,9 +144,9 @@ def _upsert_nft(conn, nft: dict, chain: str) -> bool:
                 acq_date, acq_price_crypto, acq_price_usd, inflow_tx,
                 crypto, owner_address, acquired_by_wallet,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                       datetime('now'), datetime('now'))
-        """, (contract, token_id, chain, name, artist,
+        """, (contract, token_id, chain, name, artist, creator_address,
               image, animation_url,
               external_url, metadata_name, metadata_description,
               iteration_hash,
@@ -335,6 +337,74 @@ def scan_xtz_wallet(address: str, skip_prices: bool = False) -> dict:
     # Use historical mode to get block_level for pricing
     nfts = fetch_tezos_nfts(address, historical=True)
     print(f"    Found {len(nfts)} transfers")
+
+    # Token-level objkt.com lookup for items whose TzKT metadata didn't
+    # surface a creator (fxhash is the big case — it stores artist links in
+    # a separate mapping contract, so `token.metadata.creators` is empty
+    # for every fxhash piece even though objkt indexes the data fine).
+    # One GraphQL query per fa_contract, batched by token_id.
+    missing_creator_tokens: Dict[str, List[str]] = {}
+    for n in nfts:
+        if n.get('creator_address'):
+            continue
+        fa = n.get('contract_address')
+        tid = str(n.get('token_id') or '')
+        if fa and tid:
+            missing_creator_tokens.setdefault(fa, []).append(tid)
+
+    if missing_creator_tokens:
+        total_missing = sum(len(v) for v in missing_creator_tokens.values())
+        _set_progress(
+            'resolving_artists',
+            f'Looking up {total_missing} creator(s) via objkt.com token index',
+            0, total_missing,
+        )
+        from backend.services.tezos import resolve_objkt_token_creators
+        token_creators = resolve_objkt_token_creators(missing_creator_tokens)
+        filled_addr = 0
+        filled_name = 0
+        for n in nfts:
+            key = (n.get('contract_address', ''), str(n.get('token_id') or ''))
+            entry = token_creators.get(key)
+            if not entry:
+                continue
+            if not n.get('creator_address') and entry.get('address'):
+                n['creator_address'] = entry['address']
+                filled_addr += 1
+            if not n.get('artist') and entry.get('name'):
+                n['artist'] = entry['name']
+                filled_name += 1
+        _set_progress(
+            'resolving_artists',
+            f'objkt token lookup: +{filled_addr} address(es), +{filled_name} name(s)',
+            total_missing, total_missing,
+        )
+
+    # Holder-level name lookup for any items that have a creator_address
+    # (from metadata or from the token query above) but still no name.
+    unresolved = {
+        n.get('creator_address') for n in nfts
+        if n.get('creator_address') and not n.get('artist')
+    }
+    if unresolved:
+        _set_progress(
+            'resolving_artists',
+            f'Resolving {len(unresolved)} artist name(s) via objkt holders',
+            0, len(unresolved),
+        )
+        from backend.services.tezos import resolve_objkt_aliases
+        alias_map = resolve_objkt_aliases(unresolved)
+        for n in nfts:
+            addr = n.get('creator_address')
+            if addr and not n.get('artist'):
+                resolved = alias_map.get(addr, '')
+                if resolved:
+                    n['artist'] = resolved
+        _set_progress(
+            'resolving_artists',
+            f'Holder lookup resolved {len(alias_map)}/{len(unresolved)} name(s)',
+            len(unresolved), len(unresolved),
+        )
 
     conn = get_db()
     added = 0

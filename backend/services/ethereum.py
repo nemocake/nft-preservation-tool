@@ -380,6 +380,42 @@ def enrich_nfts_with_metadata_batch(nfts: List[Dict], api_key: str, batch_size: 
                 or raw_meta.get("iteration_hash")
                 or ""
             )
+            # Creator address — the authoritative 0x wallet. Used as-is in the
+            # UI when we can't resolve a name, and always saved regardless.
+            # Primary source: the contract's deployer (often the artist for
+            # 1-of-1 and small-edition drops). Fallback: raw metadata fields.
+            contract_obj = entry.get("contract", {}) or {}
+            creator_addr = (
+                contract_obj.get("contractDeployer")
+                or raw_meta.get("creator")
+                or raw_meta.get("created_by")
+                or ""
+            )
+            if isinstance(creator_addr, str):
+                creator_addr = creator_addr.strip()
+                if not (creator_addr.startswith("0x") and len(creator_addr) == 42):
+                    creator_addr = ""
+            else:
+                creator_addr = ""
+            nft["creator_address"] = creator_addr
+
+            # Artist — human name if the contract includes one. Raw 0x addresses
+            # are blanked here so we don't ship them as "names"; the creator_addr
+            # column above carries the address for the UI fallback.
+            artist = (
+                raw_meta.get("created_by")
+                or raw_meta.get("createdBy")
+                or raw_meta.get("artist")
+                or raw_meta.get("creator")
+                or ""
+            )
+            if isinstance(artist, str):
+                artist = artist.strip()
+                if artist.startswith("0x") and len(artist) == 42:
+                    artist = ""
+            else:
+                artist = ""
+            nft["artist"] = artist
 
         time.sleep(RATE_LIMIT_DELAY)
 
