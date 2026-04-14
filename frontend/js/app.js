@@ -1,5 +1,5 @@
 /**
- * NFT Metadata Tool - Main Application
+ * NFT Preservation Tool - Main Application
  */
 
 function debounce(fn, delay) {
@@ -86,15 +86,9 @@ const elements = {
     newXtzWallet: document.getElementById('new-xtz-wallet'),
     btnAddEth: document.getElementById('btn-add-eth'),
     btnAddXtz: document.getElementById('btn-add-xtz'),
-    useProfileToggle: document.getElementById('use-profile-toggle'),
-    manualWalletInputs: document.getElementById('manual-wallet-inputs'),
-    walletNetwork: document.getElementById('wallet-network'),
-    walletAddress: document.getElementById('wallet-address'),
-    manualAlchemyKey: document.getElementById('manual-alchemy-key'),
-    manualAlchemyGroup: document.getElementById('manual-alchemy-group'),
     startDate: document.getElementById('start-date'),
     endDate: document.getElementById('end-date'),
-    historicalToggle: document.getElementById('historical-toggle'),
+    fetchAllToggle: document.getElementById('fetch-all-toggle'),
     btnFetchWallet: document.getElementById('btn-fetch-wallet'),
 
     // Main content
@@ -154,12 +148,38 @@ function init() {
     loadState();
     setupEventListeners();
     renderProfile();
-    updateNetworkVisibility();
     startPriceTicker();
     // Load configured vault addresses for custody display
     fetch('/api/db/config/vaults').then(r => r.json()).then(vaults => {
         window._configuredVaults = vaults;
     }).catch(() => { window._configuredVaults = []; });
+    // Show onboarding on every visit unless the user has opted out.
+    if (localStorage.getItem('nftToolOnboardingDismissed') !== '1') {
+        openOnboarding();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Onboarding modal
+// ---------------------------------------------------------------------------
+function openOnboarding() {
+    const overlay = document.getElementById('onboarding-modal-overlay');
+    const checkbox = document.getElementById('onboarding-dismiss-checkbox');
+    if (!overlay) return;
+    // Always reset the checkbox when opening so re-opens via the About button
+    // don't show a pre-ticked state from a prior close.
+    if (checkbox) checkbox.checked = false;
+    overlay.style.display = 'flex';
+}
+
+function closeOnboarding() {
+    const overlay = document.getElementById('onboarding-modal-overlay');
+    const checkbox = document.getElementById('onboarding-dismiss-checkbox');
+    if (!overlay) return;
+    if (checkbox && checkbox.checked) {
+        localStorage.setItem('nftToolOnboardingDismissed', '1');
+    }
+    overlay.style.display = 'none';
 }
 
 // ---------------------------------------------------------------------------
@@ -225,7 +245,9 @@ function setupEventListeners() {
     elements.btnCollectionMode.addEventListener('click', () => setMode('collection'));
     elements.btnValuationMode.addEventListener('click', () => setMode('valuation'));
     elements.btnWalletMode.addEventListener('click', () => setMode('wallet'));
-    elements.btnSingleMode.addEventListener('click', () => setMode('single'));
+    if (elements.btnSingleMode) {
+        elements.btnSingleMode.addEventListener('click', () => setMode('single'));
+    }
 
     // Collection filters
     elements.collectionSearch.addEventListener('input', debounce(filterCollection, 300));
@@ -422,6 +444,11 @@ a{color:#02b0f4}pre{background:#0a1a20;padding:1em;overflow-x:auto;font-size:.8e
                 detail.style.display = 'none';
                 return;
             }
+            const onboarding = document.getElementById('onboarding-modal-overlay');
+            if (onboarding && onboarding.style.display !== 'none') {
+                closeOnboarding();
+                return;
+            }
             if (elements.modalOverlay.style.display !== 'none') {
                 closeModal();
             }
@@ -582,9 +609,7 @@ a{color:#02b0f4}pre{background:#0a1a20;padding:1em;overflow-x:auto;font-size:.8e
         });
     }
 
-    // Wallet tracker
-    elements.useProfileToggle.addEventListener('change', toggleProfileMode);
-    elements.walletNetwork.addEventListener('change', updateNetworkVisibility);
+    // Wallet Sync
     elements.btnFetchWallet.addEventListener('click', fetchWalletNFTs);
 
     // Actions
@@ -606,6 +631,32 @@ a{color:#02b0f4}pre{background:#0a1a20;padding:1em;overflow-x:auto;font-size:.8e
     elements.modalOverlay.addEventListener('click', (e) => {
         if (e.target === elements.modalOverlay) closeModal();
     });
+
+    // Onboarding modal
+    const onboardingOverlay = document.getElementById('onboarding-modal-overlay');
+    const onboardingClose = document.getElementById('onboarding-modal-close');
+    const onboardingStart = document.getElementById('onboarding-start-btn');
+    const onboardingTrigger = document.getElementById('btn-show-onboarding');
+    const welcomeTrigger = document.getElementById('welcome-show-onboarding');
+    if (onboardingOverlay) {
+        if (onboardingClose) onboardingClose.addEventListener('click', closeOnboarding);
+        if (onboardingStart) onboardingStart.addEventListener('click', closeOnboarding);
+        onboardingOverlay.addEventListener('click', (e) => {
+            if (e.target === onboardingOverlay) closeOnboarding();
+        });
+        if (onboardingTrigger) {
+            onboardingTrigger.addEventListener('click', (e) => {
+                e.preventDefault();
+                openOnboarding();
+            });
+        }
+        if (welcomeTrigger) {
+            welcomeTrigger.addEventListener('click', (e) => {
+                e.preventDefault();
+                openOnboarding();
+            });
+        }
+    }
 
     // Scoring info modal
     const scoringBtn = document.getElementById('scoring-info-btn');
@@ -657,12 +708,12 @@ function setMode(mode) {
     elements.btnCollectionMode.classList.toggle('active', mode === 'collection');
     elements.btnValuationMode.classList.toggle('active', mode === 'valuation');
     elements.btnWalletMode.classList.toggle('active', mode === 'wallet');
-    elements.btnSingleMode.classList.toggle('active', mode === 'single');
+    if (elements.btnSingleMode) elements.btnSingleMode.classList.toggle('active', mode === 'single');
 
     elements.collectionFilters.style.display = mode === 'collection' ? 'block' : 'none';
     elements.valuationFilters.style.display = mode === 'valuation' ? 'block' : 'none';
     elements.walletTrackerForm.style.display = mode === 'wallet' ? 'block' : 'none';
-    elements.singleLookupForm.style.display = mode === 'single' ? 'block' : 'none';
+    if (elements.singleLookupForm) elements.singleLookupForm.style.display = mode === 'single' ? 'block' : 'none';
 
     // Reset displays
     elements.welcomeMessage.style.display = (mode === 'collection' || mode === 'valuation') ? 'none' : 'block';
@@ -750,16 +801,6 @@ async function addXtzWallet() {
 async function removeDbWallet(walletId) {
     await fetch(`${API_BASE}/db/wallets/${walletId}`, { method: 'DELETE' });
     renderProfile();
-}
-
-function toggleProfileMode() {
-    const useProfile = elements.useProfileToggle.checked;
-    elements.manualWalletInputs.style.display = useProfile ? 'none' : 'block';
-}
-
-function updateNetworkVisibility() {
-    const network = elements.walletNetwork.value;
-    elements.manualAlchemyGroup.style.display = network === 'ETH' ? 'block' : 'none';
 }
 
 // Status Display
@@ -872,13 +913,27 @@ function renderAttributes(attributes) {
     `;
 }
 
-// Wallet NFT Fetching
+// Wallet NFT Fetching — always uses the wallets saved in the profile.
+// Historical transfers mode is always false here; the CLI `scan-wallet`
+// handles the historical pipeline independently.
 async function fetchWalletNFTs() {
-    const useProfile = elements.useProfileToggle.checked;
-    const historical = elements.historicalToggle.checked;
+    const historical = false;
     const startDate = new Date(elements.startDate.value);
     const endDate = new Date(elements.endDate.value);
     endDate.setHours(23, 59, 59, 999);
+
+    const ethWallets = state.profile.ethWallets || [];
+    const xtzWallets = state.profile.xtzWallets || [];
+    if (ethWallets.length === 0 && xtzWallets.length === 0) {
+        showStatus('Error', 'No wallets in profile. Open "Wallet Profile" and add at least one.', false, true);
+        return;
+    }
+
+    const apiKey = state.profile.alchemyKey || elements.alchemyKey.value;
+    if (ethWallets.length > 0 && !apiKey) {
+        showStatus('Error', 'No Alchemy API key in profile. Open "Wallet Profile" to add one.', false, true);
+        return;
+    }
 
     let allNfts = [];
 
@@ -887,52 +942,34 @@ async function fetchWalletNFTs() {
     elements.singleNftDisplay.style.display = 'none';
 
     try {
-        if (useProfile) {
-            // Fetch from all profile wallets
-            const apiKey = state.profile.alchemyKey || elements.alchemyKey.value;
-
-            for (const wallet of state.profile.ethWallets) {
-                showStatus('Fetching NFTs...', `ETH: ${wallet.slice(0, 8)}...${wallet.slice(-4)}`);
-                const nfts = await api.fetchWalletNFTs('ETH', wallet, apiKey, historical);
-                allNfts = allNfts.concat(nfts);
-            }
-
-            for (const wallet of state.profile.xtzWallets) {
-                showStatus('Fetching NFTs...', `XTZ: ${wallet.slice(0, 8)}...${wallet.slice(-4)}`);
-                const nfts = await api.fetchWalletNFTs('XTZ', wallet, '', historical);
-                allNfts = allNfts.concat(nfts);
-            }
-
-            state.currentNetwork = 'Multi';
-        } else {
-            // Single wallet mode
-            const network = elements.walletNetwork.value;
-            const address = elements.walletAddress.value.trim();
-            const apiKey = elements.manualAlchemyKey.value;
-
-            if (!address) {
-                showStatus('Error', 'Please enter a wallet address', false, true);
-                return;
-            }
-
-            if (network === 'ETH' && !apiKey) {
-                showStatus('Error', 'Please enter Alchemy API key for ETH', false, true);
-                return;
-            }
-
-            showStatus('Fetching NFTs...', `${network}: ${address.slice(0, 8)}...${address.slice(-4)}`);
-            allNfts = await api.fetchWalletNFTs(network, address, apiKey, historical);
-            state.currentNetwork = network;
+        for (const wallet of ethWallets) {
+            showStatus('Fetching NFTs...', `ETH: ${wallet.slice(0, 8)}...${wallet.slice(-4)}`);
+            const nfts = await api.fetchWalletNFTs('ETH', wallet, apiKey, historical);
+            allNfts = allNfts.concat(nfts);
         }
 
-        // Filter by date range
-        showStatus('Filtering by date...');
-        const filtered = allNfts.filter(nft => {
-            const acquired = nft.acquired_date;
-            if (!acquired) return false;
-            const date = new Date(acquired);
-            return date >= startDate && date <= endDate;
-        });
+        for (const wallet of xtzWallets) {
+            showStatus('Fetching NFTs...', `XTZ: ${wallet.slice(0, 8)}...${wallet.slice(-4)}`);
+            const nfts = await api.fetchWalletNFTs('XTZ', wallet, '', historical);
+            allNfts = allNfts.concat(nfts);
+        }
+
+        state.currentNetwork = 'Multi';
+
+        // Filter by date range — skipped when "Fetch all" is ticked
+        const fetchAll = elements.fetchAllToggle && elements.fetchAllToggle.checked;
+        let filtered;
+        if (fetchAll) {
+            filtered = allNfts;
+        } else {
+            showStatus('Filtering by date...');
+            filtered = allNfts.filter(nft => {
+                const acquired = nft.acquired_date;
+                if (!acquired) return false;
+                const date = new Date(acquired);
+                return date >= startDate && date <= endDate;
+            });
+        }
 
         // Deduplicate
         const seen = new Set();
@@ -946,7 +983,7 @@ async function fetchWalletNFTs() {
         // Enrich with prices
         if (deduplicated.length > 0) {
             showStatus('Enriching with prices...', `Processing ${deduplicated.length} NFTs`);
-            const apiKey = state.profile.alchemyKey || elements.alchemyKey.value || elements.manualAlchemyKey.value;
+            const apiKey = state.profile.alchemyKey || elements.alchemyKey.value;
             const enriched = await api.enrichNFTs(deduplicated, apiKey);
             state.walletNfts = enriched;
         } else {
@@ -1276,7 +1313,7 @@ async function scanForCandidates() {
     if (naNfts.length === 0) return;
 
     const timeWindow = parseInt(elements.candidateTimeWindow.value) || 24;
-    const apiKey = state.profile.alchemyKey || elements.alchemyKey.value || elements.manualAlchemyKey.value;
+    const apiKey = state.profile.alchemyKey || elements.alchemyKey.value;
 
     if (!apiKey) {
         alert('Alchemy API key required');

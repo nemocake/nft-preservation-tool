@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NFT Metadata Tool</title>
+    <title>NFT Preservation Tool</title>
     <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -25,15 +25,14 @@
     <div class="app-container">
         <!-- Sidebar -->
         <aside class="sidebar" id="sidebar">
-            <h1 class="app-title">NFT Metadata Tool</h1>
+            <h1 class="app-title">NFT Preservation Tool</h1>
 
-            <!-- Mode Toggle -->
+            <!-- Mode Toggle — ordered as the user's workflow: sync → back up → browse -->
             <div class="mode-toggle">
-                <button class="mode-btn" data-mode="collection" id="btn-collection-mode">Collection</button>
+                <button class="mode-btn active" data-mode="wallet" id="btn-wallet-mode">1. Wallet Sync</button>
+                <a href="/tester.html" class="mode-btn" style="text-decoration:none;color:inherit">2. Backup Tester</a>
+                <button class="mode-btn" data-mode="collection" id="btn-collection-mode">3. Collection</button>
                 <button class="mode-btn" data-mode="valuation" id="btn-valuation-mode" style="display:none">Valuation</button>
-                <button class="mode-btn active" data-mode="wallet" id="btn-wallet-mode">Wallet Tracker</button>
-                <button class="mode-btn" data-mode="single" id="btn-single-mode">Single Lookup</button>
-                <a href="/tester.html" class="mode-btn" style="text-decoration:none;color:inherit">Backup / Tester</a>
             </div>
 
             <!-- Collection Filters -->
@@ -227,17 +226,21 @@
                 <button class="btn-primary" id="btn-fetch-single">Fetch Metadata</button>
             </div>
 
-            <!-- Wallet Tracker Form -->
+            <!-- Wallet Sync Form -->
             <div class="sidebar-section" id="wallet-tracker-form">
-                <h2>Wallet Tracker</h2>
+                <h2>Wallet Sync</h2>
 
-                <!-- Profile Section -->
-                <details class="profile-section" id="profile-section">
+                <!-- Profile Section — expanded by default since it's the only input path -->
+                <details class="profile-section" id="profile-section" open>
                     <summary>Wallet Profile</summary>
                     <div class="profile-content">
-                        <div class="form-group">
-                            <label for="alchemy-key">Alchemy API Key</label>
-                            <input type="password" id="alchemy-key" placeholder="Enter API key">
+                        <div class="wallet-list-section">
+                            <h4>XTZ Wallets</h4>
+                            <div id="xtz-wallets-list" class="wallet-list"></div>
+                            <div class="wallet-add">
+                                <input type="text" id="new-xtz-wallet" placeholder="tz1...">
+                                <button class="btn-small" id="btn-add-xtz">Add</button>
+                            </div>
                         </div>
 
                         <div class="wallet-list-section">
@@ -249,51 +252,26 @@
                             </div>
                         </div>
 
-                        <div class="wallet-list-section">
-                            <h4>XTZ Wallets</h4>
-                            <div id="xtz-wallets-list" class="wallet-list"></div>
-                            <div class="wallet-add">
-                                <input type="text" id="new-xtz-wallet" placeholder="tz1...">
-                                <button class="btn-small" id="btn-add-xtz">Add</button>
-                            </div>
+                        <div class="form-group">
+                            <label for="alchemy-key">
+                                Alchemy API Key
+                                <span class="field-optional">optional &mdash; only needed for ETH</span>
+                            </label>
+                            <input type="password" id="alchemy-key" placeholder="Enter API key">
                         </div>
-                        <div style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px">
-                            <button class="btn-primary" id="btn-scan-all-wallets" style="width:100%">Scan All Wallets</button>
-                            <div id="scan-status" style="font-size:0.7rem;margin-top:4px;opacity:0.6"></div>
+
+                        <div class="profile-scan-row">
+                            <button class="btn-primary" id="btn-scan-all-wallets">Scan All Wallets</button>
+                            <div id="scan-status" class="profile-scan-status"></div>
                         </div>
                     </div>
                 </details>
 
-                <!-- Single Wallet Mode -->
-                <div class="form-group" id="single-wallet-section">
-                    <label>
-                        <input type="checkbox" id="use-profile-toggle">
-                        Use Profile Wallets
-                    </label>
-                </div>
-
-                <div id="manual-wallet-inputs">
-                    <div class="form-group">
-                        <label for="wallet-network">Network</label>
-                        <select id="wallet-network">
-                            <option value="ETH">Ethereum (ETH)</option>
-                            <option value="XTZ">Tezos (XTZ)</option>
-                        </select>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="wallet-address">Wallet Address</label>
-                        <input type="text" id="wallet-address" placeholder="0x... or tz1...">
-                    </div>
-
-                    <div class="form-group" id="manual-alchemy-group">
-                        <label for="manual-alchemy-key">Alchemy API Key</label>
-                        <input type="password" id="manual-alchemy-key" placeholder="Enter API key">
-                    </div>
-                </div>
-
                 <!-- Date Range -->
-                <h3>Date Range</h3>
+                <h3>
+                    Date Range
+                    <span class="info-badge" title="Filters fetched NFTs by acquisition date (i.e. when each NFT first landed in the wallet). Leave the &quot;Fetch all&quot; box ticked to ignore the range and pull everything the wallet has ever received.">&#9432;</span>
+                </h3>
                 <div class="date-range">
                     <div class="form-group">
                         <label for="start-date">Start Date</label>
@@ -305,11 +283,10 @@
                     </div>
                 </div>
 
-                <!-- Options -->
                 <div class="form-group">
-                    <label>
-                        <input type="checkbox" id="historical-toggle">
-                        Include Historical Transfers
+                    <label class="fetch-all-label">
+                        <input type="checkbox" id="fetch-all-toggle" checked>
+                        Fetch all (ignore date range)
                     </label>
                 </div>
 
@@ -330,8 +307,8 @@
 
             <!-- Welcome message -->
             <div class="welcome-message" id="welcome-message">
-                <h2>Welcome to NFT Metadata Tool</h2>
-                <p>Use the sidebar to fetch NFTs from a wallet or look up a single NFT.</p>
+                <h2>Welcome to the NFT Preservation Tool</h2>
+                <p>Use the sidebar to add a wallet and start scanning. <a href="#" id="welcome-show-onboarding">Show intro</a></p>
             </div>
 
             <!-- Collection Display -->
@@ -538,6 +515,43 @@
         </div>
     </div>
 
+    <!-- Onboarding / Welcome Modal -->
+    <div class="modal-overlay" id="onboarding-modal-overlay" style="display: none;">
+        <div class="modal onboarding-modal">
+            <button class="modal-close" id="onboarding-modal-close" aria-label="Close">&times;</button>
+            <div class="modal-content">
+                <h2>Welcome to the NFT Preservation Tool</h2>
+                <p class="onboarding-pitch">Scan your Tezos and Ethereum wallets, download the art files your NFTs point at, and archive them locally with preservation scores.</p>
+
+                <h3>The three-step workflow</h3>
+                <ol class="onboarding-steps">
+                    <li><strong>1. Wallet Sync</strong> &mdash; add your XTZ and/or ETH wallet addresses to your profile, then click <em>Fetch Wallet NFTs</em>. The tool pulls metadata from TzKT / Alchemy.</li>
+                    <li><strong>2. Backup Tester</strong> &mdash; download the actual art files from IPFS / Arweave, localize any HTML dependencies so generative pieces run offline, and re-fetch anything that failed.</li>
+                    <li><strong>3. Collection</strong> &mdash; browse everything you've preserved, inspect the 0&ndash;100 preservation score for each piece, and open the on-disk folder for any item.</li>
+                </ol>
+
+                <h3>What you'll need</h3>
+                <ul class="onboarding-needs">
+                    <li>Your XTZ and/or ETH wallet address (public &mdash; no keys, no signing)</li>
+                    <li>A free Alchemy API key for ETH (<a href="https://www.alchemy.com/" target="_blank" rel="noopener">alchemy.com</a>) &mdash; not needed if you're only on Tezos</li>
+                    <li>Disk space for the art files (large collections can be many GB)</li>
+                </ul>
+
+                <p class="onboarding-privacy">Everything runs on your machine. No cloud, no login, no telemetry. <a href="https://github.com/nemocake/nft-preservation-tool/blob/main/SECURITY.md" target="_blank" rel="noopener">Read the trust model</a>.</p>
+
+                <div class="onboarding-footer">
+                    <label class="onboarding-checkbox">
+                        <input type="checkbox" id="onboarding-dismiss-checkbox">
+                        Don't show this again
+                    </label>
+                    <button class="btn-primary" id="onboarding-start-btn">Let's start</button>
+                </div>
+
+                <p class="onboarding-credit">Built by Conrad House aka <a href="https://www.x.com/DlSPUTED" target="_blank" rel="noopener">@nemocake</a>.</p>
+            </div>
+        </div>
+    </div>
+
     <!-- Scoring System Modal -->
     <div class="modal-overlay" id="scoring-modal-overlay" style="display: none;">
         <div class="modal scoring-modal">
@@ -723,6 +737,9 @@
             </div>
         </div>
     </div>
+
+    <!-- Floating About button (bottom-left) — re-opens the onboarding panel -->
+    <button type="button" class="floating-about-btn" id="btn-show-onboarding" title="About this tool">&#9432; About</button>
 
     <!-- Scripts -->
     <script src="js/chart.min.js"></script>

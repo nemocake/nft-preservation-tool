@@ -1,5 +1,5 @@
 /**
- * NFT Metadata Tool - API Client
+ * NFT Preservation Tool - API Client
  * Handles all communication with the Flask backend
  */
 

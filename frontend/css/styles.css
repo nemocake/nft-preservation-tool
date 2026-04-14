@@ -1,4 +1,4 @@
-/* NFT Metadata Tool - Styles */
+/* NFT Preservation Tool - Styles */
 
 /* Font */
 @font-face {
@@ -137,16 +137,17 @@ body {
 
 /* Mode Toggle */
 .mode-toggle {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    display: flex;
+    flex-direction: column;
     gap: 0.4rem;
     margin-bottom: 1.5rem;
 }
 
 .mode-btn {
-    padding: 0.45rem 0.25rem;
+    padding: 0.55rem 0.5rem;
     font-family: var(--font-family);
-    font-size: 0.75rem;
+    font-size: 0.8rem;
+    text-align: left;
     background-color: var(--bg-secondary);
     border: 2px solid var(--border);
     cursor: pointer;
@@ -294,22 +295,29 @@ body {
 }
 
 .profile-content {
-    padding: 0.5rem;
+    padding: 0.5rem 0.5rem 0.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
 }
 
-.wallet-list-section {
-    margin-top: 0.75rem;
+/* Uniform vertical rhythm inside the Wallet Profile panel: the flex gap
+   above handles spacing between children so the first item sits flush
+   with the top padding instead of stacking margin-top on top of it. */
+.profile-content > .wallet-list-section,
+.profile-content > .form-group {
+    margin: 0;
 }
 
 .wallet-list-section h4 {
     font-size: 0.85rem;
-    margin-bottom: 0.25rem;
+    margin: 0 0 0.3rem;
 }
 
 .wallet-list {
     max-height: 100px;
     overflow-y: auto;
-    margin-bottom: 0.25rem;
+    margin-bottom: 0.3rem;
 }
 
 .wallet-item {
@@ -340,6 +348,26 @@ body {
     padding: 0.25rem;
     font-family: var(--font-family);
     font-size: 0.75rem;
+}
+
+/* Scan row at the bottom of the Wallet Profile panel — sits on its own
+   with a divider, full-width button, compact status line underneath. */
+.profile-scan-row {
+    border-top: 1px solid var(--border);
+    padding-top: 0.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.profile-scan-row .btn-primary {
+    width: 100%;
+}
+
+.profile-scan-status {
+    font-size: 0.7rem;
+    opacity: 0.6;
+    min-height: 0.9rem;
 }
 
 /* Main Content */
@@ -2528,4 +2556,190 @@ body {
     .val-detail-grid {
         grid-template-columns: 1fr;
     }
+}
+
+/* Onboarding modal */
+.onboarding-modal {
+    max-width: 640px;
+}
+
+.onboarding-modal .modal-content h2 {
+    color: var(--accent-orange);
+    margin-top: 0;
+    margin-bottom: 0.5rem;
+}
+
+.onboarding-modal .modal-content h3 {
+    color: var(--text-primary);
+    margin-top: 1.25rem;
+    margin-bottom: 0.5rem;
+    font-size: 1rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.25rem;
+}
+
+.onboarding-pitch {
+    margin-top: 0;
+    margin-bottom: 1rem;
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+.onboarding-steps {
+    /* Manual "1.", "2.", "3." in the step text mirror the sidebar buttons,
+       so suppress the <ol>'s own numbering to avoid "1. 1. Wallet Sync...". */
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding-left: 0;
+    line-height: 1.55;
+}
+
+.onboarding-steps li {
+    margin-bottom: 0.5rem;
+}
+
+.onboarding-needs {
+    margin: 0.5rem 0 0;
+    padding-left: 1.5rem;
+    line-height: 1.55;
+    list-style-type: square;
+}
+
+.onboarding-needs li {
+    margin-bottom: 0.25rem;
+}
+
+.onboarding-privacy {
+    margin-top: 1.25rem;
+    padding: 0.75rem;
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border);
+    font-size: 0.9rem;
+    line-height: 1.4;
+}
+
+.onboarding-privacy a {
+    color: var(--accent-blue);
+}
+
+.onboarding-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+}
+
+.onboarding-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.9rem;
+    cursor: pointer;
+    user-select: none;
+}
+
+.onboarding-checkbox input[type="checkbox"] {
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--accent-orange);
+    cursor: pointer;
+}
+
+.onboarding-credit {
+    margin: 1rem 0 0;
+    text-align: center;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+}
+
+.onboarding-credit a {
+    color: var(--accent-blue);
+    text-decoration: none;
+}
+
+.onboarding-credit a:hover {
+    text-decoration: underline;
+}
+
+/* Floating About button — fixed at bottom-left of the viewport.
+   z-index sits below the modal overlay (1000) so the modal covers it on open. */
+.floating-about-btn {
+    position: fixed;
+    bottom: 1rem;
+    left: 1rem;
+    z-index: 500;
+    padding: 0.5rem 0.875rem;
+    font-family: inherit;
+    font-size: 0.875rem;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    border: 2px solid var(--border);
+    cursor: pointer;
+    box-shadow: 2px 2px 0 var(--border);
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.floating-about-btn:hover {
+    background-color: var(--accent-orange);
+    color: var(--bg-secondary);
+    border-color: var(--accent-orange);
+}
+
+.floating-about-btn:active {
+    transform: translate(1px, 1px);
+    box-shadow: 1px 1px 0 var(--border);
+}
+
+/* Small info hint (native browser tooltip via [title]) */
+.info-badge {
+    display: inline-block;
+    margin-left: 0.35rem;
+    font-size: 0.9em;
+    color: var(--accent-orange);
+    cursor: help;
+    user-select: none;
+}
+
+.info-badge:hover {
+    color: var(--accent-blue);
+}
+
+/* Inline "optional" marker on form labels */
+.field-optional {
+    margin-left: 0.4rem;
+    font-size: 0.75rem;
+    font-weight: normal;
+    font-style: italic;
+    color: var(--text-secondary);
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+/* "Fetch all (ignore date range)" toggle */
+.fetch-all-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.9rem;
+    cursor: pointer;
+    user-select: none;
+}
+
+.fetch-all-label input[type="checkbox"] {
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--accent-orange);
+    cursor: pointer;
+}
+
+#welcome-show-onboarding {
+    color: var(--accent-blue);
+    text-decoration: underline;
+    font-size: 0.9em;
+    margin-left: 0.25rem;
 }
