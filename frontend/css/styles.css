@@ -2772,17 +2772,21 @@ body {
     box-shadow: 0 0 0 1px var(--border);
 }
 
-/* Version / update panel at the bottom of the onboarding modal. */
+/* Version / update panel — sits at the very bottom of the onboarding
+   modal, centered, so it reads as a footer-tier meta line without
+   pulling attention away from the main body. */
 .onboarding-version {
-    margin-top: 1.25rem;
+    margin-top: 1rem;
     padding-top: 0.85rem;
     border-top: 1px solid var(--border);
     font-size: 0.75rem;
+    text-align: center;
 }
 
 .onboarding-version .version-row {
     display: flex;
     align-items: baseline;
+    justify-content: center;
     gap: 0.5rem;
     color: var(--text-secondary);
 }
@@ -2809,6 +2813,7 @@ body {
     margin-top: 0.45rem;
     font-size: 0.75rem;
     font-weight: bold;
+    text-align: center;
 }
 
 .version-status-ok { color: #2ecc71; }
@@ -2816,10 +2821,12 @@ body {
 .version-status-error { color: var(--text-secondary); font-weight: normal; }
 
 .version-update-hint {
-    margin-top: 0.5rem;
+    margin: 0.5rem auto 0;
+    max-width: 420px;
     padding: 0.5rem 0.65rem;
     background: var(--bg-secondary);
     border: 1px solid var(--accent-orange);
+    text-align: left;
 }
 
 .version-cmd-row {
