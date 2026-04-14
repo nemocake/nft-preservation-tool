@@ -330,16 +330,60 @@ def remove_wallet(wallet_id):
 
 @db_bp.route('/wallets/scan', methods=['POST'])
 def scan_wallets():
-    """Scan all wallets (DB + .env) and import NFTs."""
+    """Scan all wallets (DB + .env) and import NFTs.
+
+    Accepts an optional JSON body { api_key: "..." } so the UI's
+    Alchemy key (stored in browser localStorage) can be threaded through
+    to the backend scan. Falls back to the ALCHEMY_API_KEY env var.
+    """
     import threading
     from backend.services.wallet_scan import scan_all_wallets_with_db
 
+    body = request.get_json(silent=True) or {}
+    api_key = (body.get('api_key') or '').strip() or None
+
     def _run():
-        scan_all_wallets_with_db()
+        scan_all_wallets_with_db(alchemy_key=api_key)
 
     t = threading.Thread(target=_run, daemon=True)
     t.start()
     return jsonify({'ok': True, 'status': 'started'})
+
+
+@db_bp.route('/wallets/scan/status')
+def scan_wallets_status():
+    """Live progress for the most recent Scan All Wallets run.
+
+    Returns the shared _scan_progress dict — phase key, human-readable
+    message, current/total counters, items_added, timestamps, active flag.
+    Frontend polls this to render a phase breakdown in the sidebar.
+    """
+    from backend.services.wallet_scan import get_scan_progress
+    return jsonify(get_scan_progress())
+
+
+@db_bp.route('/config/alchemy-key', methods=['GET', 'POST'])
+def alchemy_key_config():
+    """Persist the Alchemy API key to the project's .env file.
+
+    GET returns { has_key: bool } — we never ship the key back to the
+    frontend, only confirm whether one is stored. POST body is
+    { api_key: "..." }; an empty string deletes (writes empty value).
+    """
+    from backend.services.config_writer import upsert_env_var, read_env_var
+
+    if request.method == 'POST':
+        body = request.get_json(silent=True) or {}
+        key = (body.get('api_key') or '').strip()
+        if not key:
+            return jsonify({'error': 'api_key required'}), 400
+        try:
+            upsert_env_var('ALCHEMY_API_KEY', key)
+        except OSError as e:
+            return jsonify({'error': f'Could not write .env: {e}'}), 500
+        return jsonify({'ok': True, 'has_key': True})
+
+    return jsonify({'has_key': bool(read_env_var('ALCHEMY_API_KEY'))})
 
 
 @db_bp.route('/platforms')

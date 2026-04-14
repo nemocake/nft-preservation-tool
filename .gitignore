@@ -48,6 +48,8 @@ Thumbs.db
 *.png
 # Favicons ship with the repo.
 !frontend/favicon-*.png
+# README screenshots ship with the repo.
+!docs/*.png
 
 # Backup media (13GB+ artwork files — host on Google Drive separately)
 backups/

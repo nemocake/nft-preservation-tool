@@ -224,68 +224,91 @@ def build_metadata_json(row, fetched_metadata=None):
     return meta
 
 
-def init_backup_folders():
-    """Create backup folders with token_uri files for all items that have a token_uri."""
-    conn = get_db()
-    rows = conn.execute(
-        "SELECT * FROM nfts WHERE token_uri IS NOT NULL AND token_uri != ''"
-    ).fetchall()
-    conn.close()
+def init_backup_folders(conn=None, on_progress=None, verbose=True):
+    """Create backup folders with token_uri.json sidecars for every NFT row
+    that has a token_uri.
 
-    items = [dict(r) for r in rows]
-    print(f"Initializing backup folders for {len(items)} items...")
+    Args:
+        conn: optional existing DB connection to reuse (scan pipeline passes
+              its own connection so we don't open-and-close per item).
+        on_progress: optional callback(current, total, message) for live UI
+              feedback — used by scan_all_wallets_with_db to update the
+              shared progress dict.
+        verbose: when False, suppresses per-line console output (scan path
+              is noisy enough already).
 
-    created = 0
-    skipped = 0
-    for item in items:
-        folder_name = make_folder_name(item)
-        folder_path = os.path.join(DOWNLOAD_DIR, folder_name)
-        uri_path = os.path.join(folder_path, 'token_uri.json')
+    Returns {'created': N, 'skipped': M}.
+    """
+    own_conn = conn is None
+    if own_conn:
+        conn = get_db()
 
-        if os.path.exists(uri_path):
-            skipped += 1
-            continue
+    try:
+        rows = conn.execute(
+            "SELECT * FROM nfts WHERE token_uri IS NOT NULL AND token_uri != ''"
+        ).fetchall()
+        items = [dict(r) for r in rows]
+        total = len(items)
+        if verbose:
+            print(f"Initializing backup folders for {total} items...")
 
-        os.makedirs(folder_path, exist_ok=True)
-        uri_data = {
-            'token_uri': item['token_uri'],
-            'contract_address': item.get('contract_address', ''),
-            'token_id': item.get('token_id', ''),
-            'chain': item.get('chain', ''),
-        }
-        # Only include fields that have actual values
-        for key, db_key in [
-            ('name', 'metadata_name'), ('name', 'name'),
-            ('description', 'metadata_description'), ('description', 'description'),
-            ('image', 'metadata_image'),
-            ('animation_url', 'metadata_animation_url'),
-            ('external_url', 'metadata_external_url'),
-        ]:
-            if key not in uri_data or not uri_data.get(key):
-                val = item.get(db_key)
-                if val:
-                    uri_data[key] = val
-        if item.get('metadata_attributes'):
-            try:
-                uri_data['attributes'] = json.loads(item['metadata_attributes'])
-            except (json.JSONDecodeError, TypeError):
-                pass
-        with open(uri_path, 'w', encoding='utf-8') as f:
-            json.dump(uri_data, f, indent=2)
+        created = 0
+        skipped = 0
+        for idx, item in enumerate(items, 1):
+            folder_name = make_folder_name(item)
+            folder_path = os.path.join(DOWNLOAD_DIR, folder_name)
+            uri_path = os.path.join(folder_path, 'token_uri.json')
 
-        # Update DB with backup folder path
-        conn2 = get_db()
-        conn2.execute(
-            "UPDATE nfts SET backup_folder=?, backup_path=?, updated_at=datetime('now') WHERE id=?",
-            (folder_name, folder_path, item['id'])
-        )
-        conn2.commit()
-        conn2.close()
-        created += 1
+            if os.path.exists(uri_path):
+                skipped += 1
+            else:
+                os.makedirs(folder_path, exist_ok=True)
+                uri_data = {
+                    'token_uri': item['token_uri'],
+                    'contract_address': item.get('contract_address', ''),
+                    'token_id': item.get('token_id', ''),
+                    'chain': item.get('chain', ''),
+                }
+                # Only include fields that have actual values
+                for key, db_key in [
+                    ('name', 'metadata_name'), ('name', 'name'),
+                    ('description', 'metadata_description'), ('description', 'description'),
+                    ('image', 'metadata_image'),
+                    ('animation_url', 'metadata_animation_url'),
+                    ('external_url', 'metadata_external_url'),
+                ]:
+                    if key not in uri_data or not uri_data.get(key):
+                        val = item.get(db_key)
+                        if val:
+                            uri_data[key] = val
+                if item.get('metadata_attributes'):
+                    try:
+                        uri_data['attributes'] = json.loads(item['metadata_attributes'])
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+                with open(uri_path, 'w', encoding='utf-8') as f:
+                    json.dump(uri_data, f, indent=2)
+                created += 1
 
-    print(f"  Created: {created}")
-    print(f"  Skipped: {skipped} (already exist)")
-    return {'created': created, 'skipped': skipped}
+            # Single shared connection — write through on every item so the
+            # state is visible to concurrent readers (Collection view, etc.).
+            conn.execute(
+                "UPDATE nfts SET backup_folder=?, backup_path=?, updated_at=datetime('now') WHERE id=?",
+                (folder_name, folder_path, item['id'])
+            )
+
+            if on_progress and (idx % 10 == 0 or idx == total):
+                on_progress(idx, total, f'Initializing backup folders ({idx}/{total})')
+
+        conn.commit()
+
+        if verbose:
+            print(f"  Created: {created}")
+            print(f"  Skipped: {skipped} (already exist)")
+        return {'created': created, 'skipped': skipped}
+    finally:
+        if own_conn:
+            conn.close()
 
 
 def make_folder_name(row):

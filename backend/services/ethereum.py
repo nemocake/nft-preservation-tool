@@ -370,6 +370,16 @@ def enrich_nfts_with_metadata_batch(nfts: List[Dict], api_key: str, batch_size: 
             nft["token_uri"] = token_uri
             nft["collection_name"] = collection_name
             nft["file_type"] = detect_file_type(image, animation_url)
+            # Extras pulled from raw metadata so Scan initializes enough fields
+            # for the Backup Tester to re-fetch without a backfill pass first.
+            nft["external_url"] = raw_meta.get("external_url", "") or ""
+            nft["metadata_name"] = raw_meta.get("name") or name or ""
+            nft["metadata_description"] = (raw_meta.get("description") or description or "")[:500]
+            nft["iteration_hash"] = (
+                raw_meta.get("iterationHash")
+                or raw_meta.get("iteration_hash")
+                or ""
+            )
 
         time.sleep(RATE_LIMIT_DELAY)
 

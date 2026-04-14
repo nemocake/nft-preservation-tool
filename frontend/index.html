@@ -32,16 +32,54 @@
         <aside class="sidebar" id="sidebar">
             <h1 class="app-title">NFT Preservation Tool</h1>
 
-            <!-- Mode Toggle — ordered as the user's workflow: sync → back up → browse -->
+            <!-- Nav — Collection is the root page; Backup Tester is the next step. -->
             <div class="mode-toggle">
-                <button class="mode-btn active" data-mode="wallet" id="btn-wallet-mode">1. Wallet Sync</button>
-                <a href="/tester.html" class="mode-btn" style="text-decoration:none;color:inherit">2. Backup Tester</a>
-                <button class="mode-btn" data-mode="collection" id="btn-collection-mode">3. Collection</button>
+                <a href="/tester.html" class="mode-btn" style="text-decoration:none;color:inherit">Backup Tester</a>
                 <button class="mode-btn" data-mode="valuation" id="btn-valuation-mode" style="display:none">Valuation</button>
             </div>
 
+            <!-- Wallet Profile — primary setup panel, always visible at the top of the sidebar -->
+            <div class="sidebar-section" id="wallet-profile-section">
+                <details class="profile-section" id="profile-section" open>
+                    <summary>Wallet Profile</summary>
+                    <div class="profile-content">
+                        <div class="wallet-list-section">
+                            <h4>XTZ Wallets</h4>
+                            <div id="xtz-wallets-list" class="wallet-list"></div>
+                            <div class="wallet-add">
+                                <input type="text" id="new-xtz-wallet" placeholder="tz1...">
+                                <button class="btn-small" id="btn-add-xtz">Add</button>
+                            </div>
+                        </div>
+
+                        <div class="wallet-list-section">
+                            <h4>ETH Wallets</h4>
+                            <div id="eth-wallets-list" class="wallet-list"></div>
+                            <div class="wallet-add">
+                                <input type="text" id="new-eth-wallet" placeholder="0x...">
+                                <button class="btn-small" id="btn-add-eth">Add</button>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="alchemy-key">
+                                Alchemy API Key
+                                <span class="field-optional">optional &mdash; only needed for ETH</span>
+                            </label>
+                            <input type="password" id="alchemy-key" placeholder="Enter API key">
+                            <div class="alchemy-key-status" id="alchemy-key-status"></div>
+                        </div>
+
+                        <div class="profile-scan-row">
+                            <button class="btn-primary" id="btn-scan-all-wallets">Scan All Wallets</button>
+                            <div id="scan-status" class="profile-scan-status"></div>
+                        </div>
+                    </div>
+                </details>
+            </div>
+
             <!-- Collection Filters -->
-            <div class="sidebar-section" id="collection-filters" style="display: none;">
+            <div class="sidebar-section" id="collection-filters">
                 <h2>Collection</h2>
 
                 <div class="form-group">
@@ -231,72 +269,6 @@
                 <button class="btn-primary" id="btn-fetch-single">Fetch Metadata</button>
             </div>
 
-            <!-- Wallet Sync Form -->
-            <div class="sidebar-section" id="wallet-tracker-form">
-                <h2>Wallet Sync</h2>
-
-                <!-- Profile Section — expanded by default since it's the only input path -->
-                <details class="profile-section" id="profile-section" open>
-                    <summary>Wallet Profile</summary>
-                    <div class="profile-content">
-                        <div class="wallet-list-section">
-                            <h4>XTZ Wallets</h4>
-                            <div id="xtz-wallets-list" class="wallet-list"></div>
-                            <div class="wallet-add">
-                                <input type="text" id="new-xtz-wallet" placeholder="tz1...">
-                                <button class="btn-small" id="btn-add-xtz">Add</button>
-                            </div>
-                        </div>
-
-                        <div class="wallet-list-section">
-                            <h4>ETH Wallets</h4>
-                            <div id="eth-wallets-list" class="wallet-list"></div>
-                            <div class="wallet-add">
-                                <input type="text" id="new-eth-wallet" placeholder="0x...">
-                                <button class="btn-small" id="btn-add-eth">Add</button>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="alchemy-key">
-                                Alchemy API Key
-                                <span class="field-optional">optional &mdash; only needed for ETH</span>
-                            </label>
-                            <input type="password" id="alchemy-key" placeholder="Enter API key">
-                        </div>
-
-                        <div class="profile-scan-row">
-                            <button class="btn-primary" id="btn-scan-all-wallets">Scan All Wallets</button>
-                            <div id="scan-status" class="profile-scan-status"></div>
-                        </div>
-                    </div>
-                </details>
-
-                <!-- Date Range -->
-                <h3>
-                    Date Range
-                    <span class="info-badge" title="Filters fetched NFTs by acquisition date (i.e. when each NFT first landed in the wallet). Leave the &quot;Fetch all&quot; box ticked to ignore the range and pull everything the wallet has ever received.">&#9432;</span>
-                </h3>
-                <div class="date-range">
-                    <div class="form-group">
-                        <label for="start-date">Start Date</label>
-                        <input type="date" id="start-date" value="2025-01-01">
-                    </div>
-                    <div class="form-group">
-                        <label for="end-date">End Date</label>
-                        <input type="date" id="end-date" value="2025-01-31">
-                    </div>
-                </div>
-
-                <div class="form-group">
-                    <label class="fetch-all-label">
-                        <input type="checkbox" id="fetch-all-toggle" checked>
-                        Fetch all (ignore date range)
-                    </label>
-                </div>
-
-                <button class="btn-primary" id="btn-fetch-wallet">Fetch Wallet NFTs</button>
-            </div>
         </aside>
 
         <!-- Main Content Area -->
@@ -310,10 +282,19 @@
                 <div class="status-details" id="status-details"></div>
             </div>
 
-            <!-- Welcome message -->
-            <div class="welcome-message" id="welcome-message">
+            <!-- Welcome message — shown only when the collection DB is empty -->
+            <div class="welcome-message" id="welcome-message" style="display: none;">
                 <h2>Welcome to the NFT Preservation Tool</h2>
                 <p>Use the sidebar to add a wallet and start scanning. <a href="#" id="welcome-show-onboarding">Show intro</a></p>
+            </div>
+
+            <!-- Empty-state panel — shown only when stats.total === 0 -->
+            <div class="collection-empty-state" id="collection-empty-state" style="display: none;">
+                <div class="collection-empty-arrow">&larr;</div>
+                <div class="collection-empty-body">
+                    <h3>Your collection is empty</h3>
+                    <p>Scan all wallets to initialize your collection's local database.</p>
+                </div>
             </div>
 
             <!-- Collection Display -->
@@ -528,11 +509,10 @@
                 <h2>Welcome to the NFT Preservation Tool</h2>
                 <p class="onboarding-pitch">Scan your Tezos and Ethereum wallets, fetch and download the art files your NFTs point at, and archive them locally with preservation scores.</p>
 
-                <h3>The three-step workflow</h3>
+                <h3>The two-step workflow</h3>
                 <ol class="onboarding-steps">
-                    <li><strong>1. Wallet Sync</strong> &mdash; add your XTZ and/or ETH wallet addresses to your profile, then click <em>Fetch Wallet NFTs</em>. The tool pulls metadata from TzKT / Alchemy for every NFT in those wallets.</li>
-                    <li><strong>2. Backup Tester</strong> &mdash; fetch and download the actual art files from on-chain metadata references, localize any HTML dependencies so generative pieces run offline, and re-fetch anything that failed.</li>
-                    <li><strong>3. Collection</strong> &mdash; browse everything you've preserved, inspect the 0&ndash;100 preservation score for each piece, and open the on-disk folder for any item.</li>
+                    <li><strong>1. Set up &amp; scan</strong> &mdash; open the <em>Wallet Profile</em> panel on the left, paste in your XTZ and/or ETH wallet addresses (plus an Alchemy key if you're on ETH), and click <em>Scan All Wallets</em>. One pass pulls metadata, token URIs, and platform info for every NFT the wallets have ever received. The collection table populates live as it runs.</li>
+                    <li><strong>2. Back up &amp; review</strong> &mdash; head to the <em>Backup Tester</em>, use <em>Batch Fetch</em> to download the actual art files from on-chain references, then step through each piece to approve, re-fetch, or patch anything that didn't land cleanly.</li>
                 </ol>
 
                 <h3>What you'll need</h3>

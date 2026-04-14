@@ -12,7 +12,7 @@ function debounce(fn, delay) {
 
 // Application State
 const state = {
-    mode: 'wallet', // 'wallet', 'single', 'collection', or 'valuation'
+    mode: 'collection', // 'collection' is the root page; 'valuation' / 'single' are legacy hidden modes
     profile: {
         ethWallets: [],
         xtzWallets: [],
@@ -52,13 +52,11 @@ function saveState() {
 
 // DOM Elements
 const elements = {
-    // Mode
-    btnCollectionMode: document.getElementById('btn-collection-mode'),
-    btnWalletMode: document.getElementById('btn-wallet-mode'),
+    // Mode — only valuation (legacy, hidden) and single (legacy, null-guarded) survive.
     btnSingleMode: document.getElementById('btn-single-mode'),
     collectionFilters: document.getElementById('collection-filters'),
+    collectionEmptyState: document.getElementById('collection-empty-state'),
     singleLookupForm: document.getElementById('single-lookup-form'),
-    walletTrackerForm: document.getElementById('wallet-tracker-form'),
 
     // Collection
     collectionDisplay: document.getElementById('collection-display'),
@@ -86,10 +84,6 @@ const elements = {
     newXtzWallet: document.getElementById('new-xtz-wallet'),
     btnAddEth: document.getElementById('btn-add-eth'),
     btnAddXtz: document.getElementById('btn-add-xtz'),
-    startDate: document.getElementById('start-date'),
-    endDate: document.getElementById('end-date'),
-    fetchAllToggle: document.getElementById('fetch-all-toggle'),
-    btnFetchWallet: document.getElementById('btn-fetch-wallet'),
 
     // Main content
     statusContainer: document.getElementById('status-container'),
@@ -153,6 +147,9 @@ function init() {
     fetch('/api/db/config/vaults').then(r => r.json()).then(vaults => {
         window._configuredVaults = vaults;
     }).catch(() => { window._configuredVaults = []; });
+    // Collection is the root page. setMode() kicks off loadCollection(),
+    // which chooses welcome / empty-state / table based on stats.total.
+    setMode('collection');
     // Show onboarding on every visit unless the user has opted out.
     if (localStorage.getItem('nftToolOnboardingDismissed') !== '1') {
         openOnboarding();
@@ -241,10 +238,8 @@ function startPriceTicker() {
 
 // Event Listeners
 function setupEventListeners() {
-    // Mode toggle
-    elements.btnCollectionMode.addEventListener('click', () => setMode('collection'));
+    // Legacy mode buttons (valuation is hidden; single was removed from UI).
     elements.btnValuationMode.addEventListener('click', () => setMode('valuation'));
-    elements.btnWalletMode.addEventListener('click', () => setMode('wallet'));
     if (elements.btnSingleMode) {
         elements.btnSingleMode.addEventListener('click', () => setMode('single'));
     }
@@ -549,21 +544,98 @@ a{color:#02b0f4}pre{background:#0a1a20;padding:1em;overflow-x:auto;font-size:.8e
     elements.btnFetchSingle.addEventListener('click', fetchSingleNFT);
 
     // Profile
-    elements.alchemyKey.addEventListener('change', () => {
-        state.profile.alchemyKey = elements.alchemyKey.value;
+    const alchemyStatusEl = document.getElementById('alchemy-key-status');
+    const setAlchemyStatus = (msg, kind = 'saved') => {
+        if (!alchemyStatusEl) return;
+        alchemyStatusEl.textContent = msg;
+        alchemyStatusEl.className = 'alchemy-key-status' + (msg ? ' is-' + kind : '');
+    };
+
+    // Persist the key to .env when the user commits it (tab-out or Enter).
+    // Keeps localStorage in sync for the current session. Backend writes it
+    // atomically so a half-save can't corrupt .env.
+    const saveAlchemyKey = async () => {
+        const key = elements.alchemyKey.value.trim();
+        state.profile.alchemyKey = key;
         saveState();
-    });
+        if (!key) {
+            setAlchemyStatus('');
+            return;
+        }
+        setAlchemyStatus('saving...', 'pending');
+        try {
+            const resp = await fetch(`${API_BASE}/db/config/alchemy-key`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ api_key: key }),
+            });
+            if (resp.ok) {
+                setAlchemyStatus('✓ saved to .env');
+            } else {
+                const body = await resp.json().catch(() => ({}));
+                setAlchemyStatus(`save failed: ${body.error || resp.status}`, 'error');
+            }
+        } catch (err) {
+            setAlchemyStatus(`save failed: ${err.message}`, 'error');
+        }
+    };
+    elements.alchemyKey.addEventListener('change', saveAlchemyKey);
+    elements.alchemyKey.addEventListener('blur', saveAlchemyKey);
+
+    // On page load, confirm whether the backend already has a key persisted.
+    fetch(`${API_BASE}/db/config/alchemy-key`).then(r => r.json()).then(data => {
+        if (data && data.has_key) setAlchemyStatus('✓ saved to .env');
+    }).catch(() => {});
+
     elements.btnAddEth.addEventListener('click', addEthWallet);
     elements.btnAddXtz.addEventListener('click', addXtzWallet);
 
     // Scan all wallets button
     const scanBtn = document.getElementById('btn-scan-all-wallets');
     const scanStatus = document.getElementById('scan-status');
+
+    // Render the scan-status line based on live progress from the backend.
+    // Phase keys map to short labels so the sidebar explains each step
+    // rather than just counting items.
+    const PHASE_LABELS = {
+        starting: 'Starting scan',
+        fetching_eth: 'Fetching ETH transfers',
+        upserting_eth: 'Saving ETH items',
+        pricing_eth: 'Fetching ETH prices',
+        fetching_xtz: 'Fetching XTZ transfers',
+        upserting_xtz: 'Saving XTZ items',
+        pricing_xtz: 'Fetching XTZ prices',
+        classifying: 'Classifying platform / medium',
+        init_folders: 'Initializing backup folders',
+        done: 'Done',
+        warning_no_alchemy_key: '⚠ Missing Alchemy key',
+    };
+    function renderScanStatus(progress, newItems) {
+        if (!scanStatus) return;
+        if (!progress || !progress.phase) {
+            scanStatus.textContent = 'Starting scan...';
+            return;
+        }
+        const label = PHASE_LABELS[progress.phase] || progress.phase;
+        const counter = progress.total > 0
+            ? ` (${progress.current || 0}/${progress.total})`
+            : '';
+        const detail = progress.message ? `: ${progress.message}` : '';
+        const addedNote = newItems > 0 ? ` · +${newItems} new` : '';
+        // Prefer the precise message when it already contains counter info,
+        // otherwise compose "Label (current/total)".
+        if (progress.message && /\d+\/\d+/.test(progress.message)) {
+            scanStatus.textContent = `${progress.message}${addedNote}`;
+        } else {
+            scanStatus.textContent = `${label}${counter}${addedNote}`;
+        }
+    }
+
     if (scanBtn) {
         scanBtn.addEventListener('click', async () => {
             scanBtn.disabled = true;
             scanBtn.textContent = 'Scanning...';
-            scanStatus.textContent = 'Fetching NFTs from all wallets...';
+            renderScanStatus({ phase: 'starting', message: 'Starting scan...' }, 0);
 
             // Get current count before scan
             let beforeCount = 0;
@@ -574,31 +646,63 @@ a{color:#02b0f4}pre{background:#0a1a20;padding:1em;overflow-x:auto;font-size:.8e
             } catch {}
 
             try {
-                await fetch(`${API_BASE}/db/wallets/scan`, { method: 'POST' });
+                // Thread the UI-entered Alchemy key through to the backend.
+                // Without this, the backend falls back to ALCHEMY_API_KEY
+                // from .env — and scans with a UI-only key silently skip ETH.
+                const apiKey = state.profile.alchemyKey || elements.alchemyKey.value || '';
+                await fetch(`${API_BASE}/db/wallets/scan`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ api_key: apiKey }),
+                });
 
-                // Poll for completion by checking if count changes
+                // Poll both stats AND scan-status so the sidebar shows the
+                // current phase (Fetching → Saving → Pricing → Classifying →
+                // Initializing folders → Done) rather than just a total count.
                 let polls = 0;
+                let lastTotal = beforeCount;
+                const finalize = (message) => {
+                    clearInterval(poll);
+                    scanBtn.textContent = 'Scan All Wallets';
+                    scanBtn.disabled = false;
+                    scanStatus.textContent = message;
+                    loadCollection();
+                };
                 const poll = setInterval(async () => {
                     polls++;
                     try {
-                        const r = await fetch(`${API_BASE}/db/stats`);
-                        const s = await r.json();
-                        const newItems = s.total - beforeCount;
-                        scanStatus.textContent = `Found ${s.total} items${newItems > 0 ? ` (+${newItems} new)` : ''} — scanning...`;
-                        if (polls > 60) {
-                            clearInterval(poll);
-                            scanBtn.textContent = 'Scan All Wallets';
-                            scanBtn.disabled = false;
-                            scanStatus.textContent = `Done. ${s.total} items total${newItems > 0 ? `, ${newItems} new` : ''}.`;
+                        const [sResp, progResp] = await Promise.all([
+                            fetch(`${API_BASE}/db/stats`),
+                            fetch(`${API_BASE}/db/wallets/scan/status`),
+                        ]);
+                        const s = await sResp.json();
+                        const progress = progResp.ok ? await progResp.json() : {};
+                        const newItems = Math.max(0, (s.total || 0) - beforeCount);
+
+                        renderScanStatus(progress, newItems);
+
+                        if (s.total > lastTotal) {
+                            lastTotal = s.total;
+                            loadCollection();
+                        }
+
+                        if (progress && progress.phase === 'done' && !progress.active) {
+                            finalize(`Done. ${s.total} items total${newItems > 0 ? `, ${newItems} new` : ''}.`);
+                            return;
+                        }
+
+                        if (polls > 120) {
+                            finalize(`Done. ${s.total} items total${newItems > 0 ? `, ${newItems} new` : ''}.`);
                         }
                     } catch {}
-                }, 3000);
+                }, 2000);
 
-                // Also stop polling after 5 min max
+                // Also stop polling after 10 min max
                 setTimeout(() => {
                     clearInterval(poll);
                     scanBtn.textContent = 'Scan All Wallets';
                     scanBtn.disabled = false;
+                    loadCollection();
                 }, 300000);
 
             } catch (err) {
@@ -608,9 +712,6 @@ a{color:#02b0f4}pre{background:#0a1a20;padding:1em;overflow-x:auto;font-size:.8e
             }
         });
     }
-
-    // Wallet Sync
-    elements.btnFetchWallet.addEventListener('click', fetchWalletNFTs);
 
     // Actions
     elements.showHiddenToggle.addEventListener('change', renderNFTGrid);
@@ -702,28 +803,25 @@ a{color:#02b0f4}pre{background:#0a1a20;padding:1em;overflow-x:auto;font-size:.8e
 }
 
 // Mode Management
+// Collection is the root page; sidebar filters stay visible always.
+// Valuation / single remain as legacy hidden paths.
 function setMode(mode) {
     state.mode = mode;
 
-    elements.btnCollectionMode.classList.toggle('active', mode === 'collection');
     elements.btnValuationMode.classList.toggle('active', mode === 'valuation');
-    elements.btnWalletMode.classList.toggle('active', mode === 'wallet');
     if (elements.btnSingleMode) elements.btnSingleMode.classList.toggle('active', mode === 'single');
 
-    elements.collectionFilters.style.display = mode === 'collection' ? 'block' : 'none';
     elements.valuationFilters.style.display = mode === 'valuation' ? 'block' : 'none';
-    elements.walletTrackerForm.style.display = mode === 'wallet' ? 'block' : 'none';
     if (elements.singleLookupForm) elements.singleLookupForm.style.display = mode === 'single' ? 'block' : 'none';
 
-    // Reset displays
-    elements.welcomeMessage.style.display = (mode === 'collection' || mode === 'valuation') ? 'none' : 'block';
-    elements.collectionDisplay.style.display = 'none';
+    // Legacy main-content panels — hidden unless their mode is active.
     elements.valuationDisplay.style.display = 'none';
     elements.singleNftDisplay.style.display = 'none';
     elements.walletNftsDisplay.style.display = 'none';
     elements.selectedView.style.display = 'none';
 
     if (mode === 'collection') {
+        // loadCollection() decides welcome / empty-state / table display based on stats.
         loadCollection();
     } else if (mode === 'valuation') {
         loadValuation();
@@ -911,93 +1009,6 @@ function renderAttributes(attributes) {
             `).join('')}
         </div>
     `;
-}
-
-// Wallet NFT Fetching — always uses the wallets saved in the profile.
-// Historical transfers mode is always false here; the CLI `scan-wallet`
-// handles the historical pipeline independently.
-async function fetchWalletNFTs() {
-    const historical = false;
-    const startDate = new Date(elements.startDate.value);
-    const endDate = new Date(elements.endDate.value);
-    endDate.setHours(23, 59, 59, 999);
-
-    const ethWallets = state.profile.ethWallets || [];
-    const xtzWallets = state.profile.xtzWallets || [];
-    if (ethWallets.length === 0 && xtzWallets.length === 0) {
-        showStatus('Error', 'No wallets in profile. Open "Wallet Profile" and add at least one.', false, true);
-        return;
-    }
-
-    const apiKey = state.profile.alchemyKey || elements.alchemyKey.value;
-    if (ethWallets.length > 0 && !apiKey) {
-        showStatus('Error', 'No Alchemy API key in profile. Open "Wallet Profile" to add one.', false, true);
-        return;
-    }
-
-    let allNfts = [];
-
-    showStatus('Fetching NFTs...');
-    elements.welcomeMessage.style.display = 'none';
-    elements.singleNftDisplay.style.display = 'none';
-
-    try {
-        for (const wallet of ethWallets) {
-            showStatus('Fetching NFTs...', `ETH: ${wallet.slice(0, 8)}...${wallet.slice(-4)}`);
-            const nfts = await api.fetchWalletNFTs('ETH', wallet, apiKey, historical);
-            allNfts = allNfts.concat(nfts);
-        }
-
-        for (const wallet of xtzWallets) {
-            showStatus('Fetching NFTs...', `XTZ: ${wallet.slice(0, 8)}...${wallet.slice(-4)}`);
-            const nfts = await api.fetchWalletNFTs('XTZ', wallet, '', historical);
-            allNfts = allNfts.concat(nfts);
-        }
-
-        state.currentNetwork = 'Multi';
-
-        // Filter by date range — skipped when "Fetch all" is ticked
-        const fetchAll = elements.fetchAllToggle && elements.fetchAllToggle.checked;
-        let filtered;
-        if (fetchAll) {
-            filtered = allNfts;
-        } else {
-            showStatus('Filtering by date...');
-            filtered = allNfts.filter(nft => {
-                const acquired = nft.acquired_date;
-                if (!acquired) return false;
-                const date = new Date(acquired);
-                return date >= startDate && date <= endDate;
-            });
-        }
-
-        // Deduplicate
-        const seen = new Set();
-        const deduplicated = filtered.filter(nft => {
-            const key = `${nft.contract_address}_${nft.token_id}`;
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
-        });
-
-        // Enrich with prices
-        if (deduplicated.length > 0) {
-            showStatus('Enriching with prices...', `Processing ${deduplicated.length} NFTs`);
-            const apiKey = state.profile.alchemyKey || elements.alchemyKey.value;
-            const enriched = await api.enrichNFTs(deduplicated, apiKey);
-            state.walletNfts = enriched;
-        } else {
-            state.walletNfts = deduplicated;
-        }
-
-        state.selectedNfts.clear();
-        showStatus(`Found ${state.walletNfts.length} NFTs`, '', true);
-        setTimeout(hideStatus, 2000);
-        renderNFTGrid();
-
-    } catch (error) {
-        showStatus('Error', error.message, false, true);
-    }
 }
 
 // NFT Grid Rendering
@@ -1470,6 +1481,8 @@ state.dbStats = null;
 async function loadCollection() {
     showStatus('Loading collection...');
     elements.collectionDisplay.style.display = 'none';
+    if (elements.collectionEmptyState) elements.collectionEmptyState.style.display = 'none';
+    elements.welcomeMessage.style.display = 'none';
 
     try {
         // Load stats + filters in parallel
@@ -1478,6 +1491,14 @@ async function loadCollection() {
             api.fetchDBPlatforms(),
         ]);
         state.dbStats = stats;
+
+        // Empty DB → welcome banner + empty-state panel. Skip table + filters.
+        if (!stats || !stats.total) {
+            hideStatus();
+            elements.welcomeMessage.style.display = 'block';
+            if (elements.collectionEmptyState) elements.collectionEmptyState.style.display = 'flex';
+            return;
+        }
 
         // Populate platform filter
         const platformSelect = document.getElementById('collection-platform-filter');

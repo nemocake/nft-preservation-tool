@@ -219,12 +219,6 @@ body {
 }
 
 /* Date Range */
-.date-range {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
-}
-
 /* Buttons */
 .btn-primary {
     width: 100%;
@@ -2712,6 +2706,29 @@ body {
     color: var(--accent-blue);
 }
 
+/* Status line under the Alchemy key input — surfaces whether the key is
+   persisted to .env, or whether a save failed. Small, unobtrusive. */
+.alchemy-key-status {
+    margin-top: 0.25rem;
+    font-size: 0.72rem;
+    min-height: 0.9rem;
+    letter-spacing: 0.02em;
+    color: var(--text-secondary);
+}
+
+.alchemy-key-status.is-saved {
+    color: var(--accent-blue);
+}
+
+.alchemy-key-status.is-pending {
+    color: var(--text-secondary);
+    opacity: 0.7;
+}
+
+.alchemy-key-status.is-error {
+    color: var(--accent-orange);
+}
+
 /* Inline "optional" marker on form labels */
 .field-optional {
     margin-left: 0.4rem;
@@ -2723,21 +2740,40 @@ body {
     letter-spacing: 0;
 }
 
-/* "Fetch all (ignore date range)" toggle */
-.fetch-all-label {
+/* Empty-state panel — shown in the main content when the DB has 0 NFTs.
+   Reinforces the left-arrow hint toward the Wallet Profile panel. */
+.collection-empty-state {
     display: flex;
+    gap: 1rem;
     align-items: center;
-    gap: 0.5rem;
-    font-size: 0.9rem;
-    cursor: pointer;
-    user-select: none;
+    max-width: 540px;
+    margin: 1.5rem 0;
+    padding: 1.25rem 1.5rem;
+    background-color: var(--bg-secondary);
+    border: 2px solid var(--border);
+    border-left: 4px solid var(--accent-orange);
 }
 
-.fetch-all-label input[type="checkbox"] {
-    width: 1rem;
-    height: 1rem;
-    accent-color: var(--accent-orange);
-    cursor: pointer;
+.collection-empty-arrow {
+    font-size: 2rem;
+    line-height: 1;
+    color: var(--accent-orange);
+    flex-shrink: 0;
+}
+
+.collection-empty-body h3 {
+    margin: 0 0 0.35rem;
+    font-size: 1rem;
+    color: var(--text-primary);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.collection-empty-body p {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.4;
+    color: var(--text-secondary);
 }
 
 #welcome-show-onboarding {

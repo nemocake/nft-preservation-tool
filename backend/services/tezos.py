@@ -7,6 +7,19 @@ from typing import Dict, List
 from backend.config import API_TIMEOUT, TEZOS_LIMIT
 
 
+def _synthesize_xtz_token_uri(contract: str, token_id: str) -> str:
+    """
+    Canonical on-chain pointer for an FA2 token. Tezos contracts don't
+    return a tokenUri string the way ERC-721 does; the pointer is
+    formulaic — contract KT1 address + token_metadata bigmap + token_id.
+    This mirrors the synthesis used by `backfill-xtz` so scan and
+    backfill both produce the same URI for the same token.
+    """
+    if not contract or not token_id:
+        return ''
+    return f"tezos-storage://{contract}/token_metadata/{token_id}"
+
+
 def _resolve_xtz_name(token: Dict) -> str:
     """
     Compute the best display name for a Tezos token.
@@ -46,14 +59,25 @@ def fetch_tezos_nfts_current(wallet_address: str) -> List[Dict]:
         nfts = []
         for item in data:
             token = item.get("token", {})
+            contract_addr = token.get("contract", {}).get("address", "")
+            token_id = str(token.get("tokenId", ""))
+            meta = token.get("metadata", {}) or {}
+            description = (meta.get("description") or "")[:500]
             nft_info = {
-                "contract_address": token.get("contract", {}).get("address", ""),
-                "token_id": str(token.get("tokenId", "")),
+                "contract_address": contract_addr,
+                "token_id": token_id,
                 "name": _resolve_xtz_name(token),
-                "image": token.get("metadata", {}).get("displayUri", "") or token.get("metadata", {}).get("thumbnailUri", ""),
+                "image": meta.get("displayUri", "") or meta.get("thumbnailUri", ""),
+                "animation_url": meta.get("artifactUri", ""),
+                "external_url": meta.get("externalUri", ""),
+                "description": description,
+                "metadata_name": meta.get("name") or "",
+                "metadata_description": description,
+                "iteration_hash": meta.get("iterationHash") or "",
                 "acquired_date": item.get("firstTime", ""),
                 "network": "XTZ",
-                "wallet_address": wallet_address
+                "wallet_address": wallet_address,
+                "token_uri": _synthesize_xtz_token_uri(contract_addr, token_id),
             }
             nfts.append(nft_info)
 
@@ -87,16 +111,25 @@ def fetch_tezos_nft_transfers(wallet_address: str) -> List[Dict]:
                 continue
             seen.add(nft_key)
 
+            meta = token.get("metadata", {}) or {}
+            description = (meta.get("description") or "")[:500]
             nft_info = {
                 "contract_address": contract_addr,
                 "token_id": token_id,
                 "name": _resolve_xtz_name(token),
-                "image": token.get("metadata", {}).get("displayUri", "") or token.get("metadata", {}).get("thumbnailUri", ""),
+                "image": meta.get("displayUri", "") or meta.get("thumbnailUri", ""),
+                "animation_url": meta.get("artifactUri", ""),
+                "external_url": meta.get("externalUri", ""),
+                "description": description,
+                "metadata_name": meta.get("name") or "",
+                "metadata_description": description,
+                "iteration_hash": meta.get("iterationHash") or "",
                 "acquired_date": transfer.get("timestamp", ""),
                 "network": "XTZ",
                 "wallet_address": wallet_address,
                 "transaction_id": transfer.get("transactionId"),
                 "block_level": transfer.get("level"),
+                "token_uri": _synthesize_xtz_token_uri(contract_addr, token_id),
             }
             nfts.append(nft_info)
 

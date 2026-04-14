@@ -2,7 +2,7 @@
 
 A local-first tool for archiving your NFT collection. Scan your Ethereum and Tezos wallets, enrich each piece with on-chain metadata, download the actual artwork files to disk, rewrite HTML/JS art to run offline, and score every item on a five-factor preservation scale. Everything lives on your machine — your keys, your data, your art.
 
-> `docs/dashboard.png` — screenshot placeholder; add one after first launch.
+![NFT Preservation Tool dashboard](docs/dashboard.png)
 
 ## Who this is for
 
@@ -51,6 +51,10 @@ Both launchers auto-activate `./venv` if it exists, so you get the same environm
 
 Setup is non-blocking — you don't need to run the whole pipeline before browsing. Layer on enrichment and backups as you go.
 
+![First-visit onboarding panel](docs/onboarding.png)
+
+*The onboarding panel auto-opens on first visit and explains the two-step workflow. The floating ⓘ About button in the bottom-left re-opens it any time.*
+
 ## The full pipeline
 
 Each command is idempotent and safe to re-run. `--limit N` caps work, `--dry-run` previews without writing, `--force` re-processes already-complete items.
@@ -73,6 +77,10 @@ Each command is idempotent and safe to re-run. `--limit N` caps work, `--dry-run
 | – | `serve` | Launch the dashboard. |
 
 Generative art pipeline for HTML/software pieces is effectively: `download-html` → `localize-deps` → `fix-root-deps` → `inject-seeds` (fxhash only) → `recompute-scores`.
+
+![Backup Tester split view](docs/backup-tester.png)
+
+*The Backup Tester shows each piece in a four-panel split view — rendered artwork, thumbnail, on-chain metadata, and the actual files in the backup folder — with keyboard-driven approve / review / broken flags plus Re-fetch, Patch, and IPFS Issue controls for fixing anything that didn't land cleanly.*
 
 ## Preservation scoring
 
