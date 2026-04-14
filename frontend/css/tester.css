@@ -28,6 +28,33 @@
     letter-spacing: 0.1em;
 }
 
+/* Inline info button sitting next to the BACKUP TESTER title.
+   Negative margin cuts into the topbar's 1.5rem flex gap so the button
+   sits close to the title rather than a full gap away. */
+.tester-info-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.4rem;
+    height: 1.4rem;
+    padding: 0;
+    margin-left: -1rem;
+    /* Use a sans-serif stack so the circled-i glyph renders reliably
+       (the DOS VGA font has poor coverage for it). */
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 1.3rem;
+    line-height: 1;
+    background: transparent;
+    color: #efe9d8;
+    border: none;
+    cursor: pointer;
+    transition: color 0.15s ease;
+}
+
+.tester-info-btn:hover {
+    color: var(--accent-orange);
+}
+
 .tester-progress {
     margin-left: auto;
     display: flex;
@@ -487,37 +514,6 @@
     border-bottom-color: var(--accent-orange);
 }
 
-/* Aspect ratio toggle */
-.tester-ratio-toggle {
-    display: flex;
-    gap: 0;
-    margin-left: auto;
-}
-
-.ratio-btn {
-    padding: 0.2rem 0.5rem;
-    font-family: var(--font-family);
-    font-size: 0.65rem;
-    background: transparent;
-    border: 1px solid #555;
-    color: var(--text-secondary);
-    cursor: pointer;
-}
-
-.ratio-btn + .ratio-btn {
-    border-left: none;
-}
-
-.ratio-btn:hover {
-    color: var(--text-primary);
-}
-
-.ratio-btn.active {
-    background: var(--accent-orange);
-    color: #fff;
-    border-color: var(--accent-orange);
-}
-
 /* View toggle button */
 .tester-view-toggle {
     margin-left: auto;
@@ -801,22 +797,11 @@
     background: #fff;
 }
 
-/* Aspect ratio modes for iframe */
-.tester-preview.ratio-fill iframe {
+/* Iframe fills the preview area; the preview area itself is sized by
+   the split-view grid layout above. */
+.tester-preview iframe {
     width: 100%;
     height: 100%;
-}
-
-.tester-preview.ratio-square iframe {
-    width: min(100%, 100vh - 160px);
-    height: min(100%, 100vh - 160px);
-    aspect-ratio: 1 / 1;
-}
-
-.tester-preview.ratio-portrait iframe {
-    height: calc(100vh - 160px);
-    aspect-ratio: 3 / 4;
-    max-width: 100%;
 }
 
 .tester-preview img {

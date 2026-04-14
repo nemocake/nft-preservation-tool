@@ -4,6 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NFT Preservation Tool</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" sizes="192x192" href="/favicon-192.png">
     <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -521,12 +526,12 @@
             <button class="modal-close" id="onboarding-modal-close" aria-label="Close">&times;</button>
             <div class="modal-content">
                 <h2>Welcome to the NFT Preservation Tool</h2>
-                <p class="onboarding-pitch">Scan your Tezos and Ethereum wallets, download the art files your NFTs point at, and archive them locally with preservation scores.</p>
+                <p class="onboarding-pitch">Scan your Tezos and Ethereum wallets, fetch and download the art files your NFTs point at, and archive them locally with preservation scores.</p>
 
                 <h3>The three-step workflow</h3>
                 <ol class="onboarding-steps">
-                    <li><strong>1. Wallet Sync</strong> &mdash; add your XTZ and/or ETH wallet addresses to your profile, then click <em>Fetch Wallet NFTs</em>. The tool pulls metadata from TzKT / Alchemy.</li>
-                    <li><strong>2. Backup Tester</strong> &mdash; download the actual art files from IPFS / Arweave, localize any HTML dependencies so generative pieces run offline, and re-fetch anything that failed.</li>
+                    <li><strong>1. Wallet Sync</strong> &mdash; add your XTZ and/or ETH wallet addresses to your profile, then click <em>Fetch Wallet NFTs</em>. The tool pulls metadata from TzKT / Alchemy for every NFT in those wallets.</li>
+                    <li><strong>2. Backup Tester</strong> &mdash; fetch and download the actual art files from on-chain metadata references, localize any HTML dependencies so generative pieces run offline, and re-fetch anything that failed.</li>
                     <li><strong>3. Collection</strong> &mdash; browse everything you've preserved, inspect the 0&ndash;100 preservation score for each piece, and open the on-disk folder for any item.</li>
                 </ol>
 
@@ -547,7 +552,10 @@
                     <button class="btn-primary" id="onboarding-start-btn">Let's start</button>
                 </div>
 
-                <p class="onboarding-credit">Built by Conrad House aka <a href="https://www.x.com/DlSPUTED" target="_blank" rel="noopener">@nemocake</a>.</p>
+                <p class="onboarding-credit">
+                    Built by Conrad House aka <a href="https://www.x.com/DlSPUTED" target="_blank" rel="noopener">@nemocake</a>.<br>
+                    Feel free to reach out regarding any questions, issues, or suggestions.
+                </p>
             </div>
         </div>
     </div>

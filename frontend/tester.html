@@ -4,14 +4,20 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Backup Tester - NFT Preservation Tool</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" sizes="192x192" href="/favicon-192.png">
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/tester.css">
 </head>
 <body>
     <!-- Top bar -->
     <div class="tester-topbar">
-        <a href="/" class="tester-back">&lt; Collection</a>
+        <a href="/" class="tester-back">&larr; Back</a>
         <h1 class="tester-title">BACKUP TESTER</h1>
+        <button type="button" class="tester-info-btn" id="btn-tester-info" title="About the Backup Tester" aria-label="About the Backup Tester">&#9432;</button>
         <div class="tester-progress">
             <span id="progress-text">0 / 0 reviewed</span>
             <div class="tester-progress-bar">
@@ -281,35 +287,30 @@
             <!-- Tab bar -->
             <div class="tester-tabs">
                 <button class="tester-tab active" data-tab="artwork">Artwork</button>
-                <button class="tester-tab" data-tab="thumbnail">Thumbnail</button>
-                <button class="tester-tab" data-tab="metadata">Metadata</button>
-                <button class="tester-tab" data-tab="contents">Backup Contents</button>
-                <div class="tester-ratio-toggle">
-                    <button class="ratio-btn active" data-ratio="square" title="Square viewport">1:1</button>
-                    <button class="ratio-btn" data-ratio="portrait" title="Portrait viewport">3:4</button>
-                    <button class="ratio-btn" data-ratio="fill" title="Fill preview area">Fill</button>
-                </div>
-                <button class="tester-view-toggle" id="btn-view-toggle" title="Toggle split/tab view">Split View</button>
+                <button class="tester-tab active" data-tab="thumbnail">Thumbnail</button>
+                <button class="tester-tab active" data-tab="metadata">Metadata</button>
+                <button class="tester-tab active" data-tab="contents">Backup Contents</button>
+                <button class="tester-view-toggle active" id="btn-view-toggle" title="Toggle split/tab view">Tab View</button>
             </div>
 
             <!-- Tab panels -->
-            <div class="tester-tab-panels">
+            <div class="tester-tab-panels split-view">
                 <div class="tester-tab-panel active" id="tab-artwork">
                     <div class="tester-preview" id="preview-area">
                         <div class="tester-empty">Apply filters or press &rarr; to start reviewing</div>
                     </div>
                 </div>
-                <div class="tester-tab-panel" id="tab-thumbnail">
+                <div class="tester-tab-panel active" id="tab-thumbnail">
                     <div class="tester-thumbnail" id="thumbnail-area">
                         <div class="tester-empty">--</div>
                     </div>
                 </div>
-                <div class="tester-tab-panel" id="tab-metadata">
+                <div class="tester-tab-panel active" id="tab-metadata">
                     <div class="tester-metadata" id="metadata-area">
                         <div class="tester-empty">--</div>
                     </div>
                 </div>
-                <div class="tester-tab-panel" id="tab-contents">
+                <div class="tester-tab-panel active" id="tab-contents">
                     <div class="tester-contents" id="contents-area">
                         <div class="folder-file-list" id="folder-file-list">
                             <span class="folder-empty">--</span>
@@ -428,6 +429,39 @@
                 </div>
             </div>
         </main>
+    </div>
+
+    <!-- Tester info modal -->
+    <div class="modal-overlay" id="tester-info-modal-overlay" style="display: none;">
+        <div class="modal onboarding-modal">
+            <button class="modal-close" id="tester-info-modal-close" aria-label="Close">&times;</button>
+            <div class="modal-content">
+                <h2>Backup Tester</h2>
+                <p class="onboarding-pitch">Review and fix your downloaded backups one at a time. Each item loads in a split view with Artwork, Thumbnail, Metadata, and Backup Contents so you can spot problems before approving.</p>
+
+                <h3>The review flow</h3>
+                <ol class="onboarding-steps">
+                    <li><strong>Batch Fetch</strong> &mdash; the fastest way to pull everything. Set the sidebar filters to scope what you want (by medium, platform, or review status), click <em>Batch Fetch</em>, pick a scope (<em>Current Filters</em>, <em>Missing Artwork</em>, <em>Unreviewed</em>, etc.) and a parallel-worker count, then let it run. Good for your first bulk pass or for re-fetching everything that failed.</li>
+                    <li><strong>Filter + step through</strong> &mdash; once files are on disk, narrow the sidebar filters to what still needs attention. Arrow keys or Prev/Next walk the queue; the split view updates as you go.</li>
+                    <li><strong>Approve</strong> &mdash; press <kbd>1</kbd> for <em>OK</em>, <kbd>2</kbd> for <em>Review</em>, or <kbd>3</kbd> for <em>Broken</em>. The item's status saves immediately.</li>
+                </ol>
+
+                <h3>When a piece looks wrong</h3>
+                <ul class="onboarding-needs">
+                    <li><strong>Re-fetch</strong> &mdash; re-download the artwork from source (IPFS / Arweave / artist-hosted). Use this when the file failed to render or is clearly incomplete.</li>
+                    <li><strong>Patch</strong> &mdash; apply a set of code-injection fixes to a downloaded HTML piece so it plays correctly offline. Use this when the file downloaded but won't run locally.</li>
+                    <li><strong>IPFS Issue</strong> &mdash; flag an item whose CID won't resolve on any public gateway. Useful for tracking which pieces need rescue (see Kubo commands in the README).</li>
+                </ul>
+
+                <div class="onboarding-footer">
+                    <label class="onboarding-checkbox">
+                        <input type="checkbox" id="tester-info-dismiss-checkbox">
+                        Don't show this again
+                    </label>
+                    <button class="btn-primary" id="tester-info-start-btn">Got it</button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script src="js/tester.js"></script>

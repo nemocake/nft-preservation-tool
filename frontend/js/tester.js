@@ -12,8 +12,7 @@ const state = {
     skipReviewed: false,
     stats: { total: 0, reviewed: 0, ok: 0, needs_review: 0, broken: 0 },
     activeTab: 'artwork',
-    splitView: false,
-    ratio: 'square',
+    splitView: true,
 };
 
 // Cache review status as we visit items so skip-reviewed works
@@ -195,22 +194,6 @@ function switchTab(tabName) {
     });
 }
 
-function setRatio(ratio) {
-    state.ratio = ratio;
-    document.querySelectorAll('.ratio-btn').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.ratio === ratio);
-    });
-    // Update the preview area class
-    dom.previewArea.className = `tester-preview ratio-${ratio}`;
-    // If there's an iframe, we need to reload it so the piece re-reads viewport dimensions
-    const iframe = dom.previewArea.querySelector('iframe');
-    if (iframe) {
-        const src = iframe.src;
-        iframe.src = '';
-        requestAnimationFrame(() => { iframe.src = src; });
-    }
-}
-
 function toggleSplitView() {
     state.splitView = !state.splitView;
     const panels = document.querySelector('.tester-tab-panels');
@@ -339,7 +322,7 @@ function destroyIframe() {
 
 function renderPreview(item) {
     destroyIframe();
-    dom.previewArea.className = `tester-preview ratio-${state.ratio}`;
+    dom.previewArea.className = 'tester-preview';
     clearConsole();
 
     if (!item || !item.backup_url) {
@@ -1950,6 +1933,24 @@ async function loadPlatforms() {
     }
 }
 
+function openTesterInfo() {
+    const overlay = document.getElementById('tester-info-modal-overlay');
+    const checkbox = document.getElementById('tester-info-dismiss-checkbox');
+    if (!overlay) return;
+    if (checkbox) checkbox.checked = false;
+    overlay.style.display = 'flex';
+}
+
+function closeTesterInfo() {
+    const overlay = document.getElementById('tester-info-modal-overlay');
+    const checkbox = document.getElementById('tester-info-dismiss-checkbox');
+    if (!overlay) return;
+    if (checkbox && checkbox.checked) {
+        localStorage.setItem('nftToolTesterInfoDismissed', '1');
+    }
+    overlay.style.display = 'none';
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     loadPlatforms();
     loadQueue().then(() => {
@@ -1966,14 +1967,38 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Tab switching + split view toggle + ratio toggle
+    // Tab switching + split view toggle
     document.querySelectorAll('.tester-tab').forEach((btn) => {
         btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
     $id('btn-view-toggle').addEventListener('click', toggleSplitView);
-    document.querySelectorAll('.ratio-btn').forEach((btn) => {
-        btn.addEventListener('click', () => setRatio(btn.dataset.ratio));
-    });
+
+    // Tester info modal — auto-open on first visit, re-open via floating button
+    const testerInfoOverlay = $id('tester-info-modal-overlay');
+    const testerInfoClose = $id('tester-info-modal-close');
+    const testerInfoStart = $id('tester-info-start-btn');
+    const testerInfoTrigger = $id('btn-tester-info');
+    if (testerInfoOverlay) {
+        if (testerInfoClose) testerInfoClose.addEventListener('click', closeTesterInfo);
+        if (testerInfoStart) testerInfoStart.addEventListener('click', closeTesterInfo);
+        testerInfoOverlay.addEventListener('click', (e) => {
+            if (e.target === testerInfoOverlay) closeTesterInfo();
+        });
+        if (testerInfoTrigger) {
+            testerInfoTrigger.addEventListener('click', (e) => {
+                e.preventDefault();
+                openTesterInfo();
+            });
+        }
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && testerInfoOverlay.style.display !== 'none') {
+                closeTesterInfo();
+            }
+        });
+        if (localStorage.getItem('nftToolTesterInfoDismissed') !== '1') {
+            openTesterInfo();
+        }
+    }
 
     dom.btnApply.addEventListener('click', () => loadQueue());
     if (dom.btnFetchAll) dom.btnFetchAll.addEventListener('click', startBatchFetch);
