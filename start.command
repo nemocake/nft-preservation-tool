@@ -1,21 +1,12 @@
 #!/usr/bin/env bash
 # NFT Preservation Tool — macOS / Linux launcher.
-# Activates ./venv if present, then starts the Flask backend on :5000.
+# Activates ./venv if present, then starts the Flask backend.
+# Port defaults to 5000; set PORT in .env or this shell to change it.
 # On macOS, double-click to run (the .command extension opens Terminal.app).
 
 set -e
 
 cd "$(dirname "$0")"
-
-echo "============================================"
-echo "NFT Preservation Tool"
-echo "============================================"
-echo "Starting server..."
-echo ""
-echo "Once started, open: http://localhost:5000"
-echo "Press Ctrl+C to stop the server"
-echo "============================================"
-echo ""
 
 # Activate local venv if it exists.
 if [ -f "./venv/bin/activate" ]; then

@@ -218,8 +218,9 @@ def main():
         generate_backup_log()
     elif cmd == 'serve':
         from backend.app import app
-        print("Starting dashboard at http://localhost:5000")
-        app.run(debug=False, port=5000)
+        port = int(os.environ.get('PORT', 5000))
+        print(f"Starting dashboard at http://localhost:{port}")
+        app.run(debug=False, port=port)
     elif cmd == 'kubo':
         sub = sys.argv[2] if len(sys.argv) > 2 else 'check'
         from backend.services.fetch.kubo import (

@@ -1,16 +1,7 @@
 @echo off
 REM NFT Preservation Tool — Windows launcher.
-REM Activates ./venv if present, then starts the Flask backend on :5000.
-
-echo ============================================
-echo NFT Preservation Tool
-echo ============================================
-echo Starting server...
-echo.
-echo Once started, open: http://localhost:5000
-echo Press Ctrl+C to stop the server
-echo ============================================
-echo.
+REM Activates ./venv if present, then starts the Flask backend.
+REM Port defaults to 5000; set PORT in .env or this shell to change it.
 
 REM Activate local venv if it exists.
 if exist "%~dp0venv\Scripts\activate.bat" (

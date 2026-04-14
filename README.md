@@ -34,7 +34,7 @@ python manage.py setup
 python manage.py serve
 ```
 
-`setup` asks for an [Alchemy API key](https://www.alchemy.com/) (free tier is fine) and your wallet address(es), writes a `.env`, and runs an initial scan. `serve` launches the dashboard at http://localhost:5000.
+`setup` asks for an [Alchemy API key](https://www.alchemy.com/) (free tier is fine) and your wallet address(es), writes a `.env`, and runs an initial scan. `serve` launches the dashboard at http://localhost:5000 by default. If port 5000 is already taken on your machine, set `PORT=5055` (or any free port) in `.env` and the dashboard will move with it.
 
 **Double-click launchers** — after the first install, you can skip the terminal:
 
@@ -101,6 +101,7 @@ All settings live in `.env` (copy from `.env.example`, or let `setup` build it f
 - `VAULT_ETH`, `VAULT_XTZ` — long-term storage / cold wallets. Items held in these addresses get full custody credit.
 - `BACKUP_DIR` — where to store artwork files on disk. Defaults to `./backups`.
 - `COLLECTION_DIR` — override for a pre-organized ClubNFT export tree. Defaults to `BACKUP_DIR`.
+- `PORT` — dashboard port. Defaults to `5000`. Set this if another service on your machine (often another dev server) is already using 5000.
 
 The SQLite database lives at `backend/data/collection.db` and is created on first run.
 
@@ -160,7 +161,7 @@ The web dashboard is under `backend/routes/` (Flask blueprints) + `frontend/` (p
 ## Security & privacy
 
 - This tool never asks for private keys, seed phrases, or signatures.
-- Everything runs on your machine at `localhost:5000` — no cloud, no telemetry.
+- Everything runs on your machine at `localhost:5000` (default port; change with `PORT` in `.env`) — no cloud, no telemetry.
 - Your Alchemy API key and collection database stay in the project folder.
 
 See [SECURITY.md](./SECURITY.md) for the full trust model.

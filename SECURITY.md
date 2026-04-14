@@ -2,7 +2,7 @@
 
 ## The short version
 
-This tool reads your public wallet address, fetches the metadata that on-chain NFTs already point to, downloads the artwork files, and saves everything to your own disk. It runs entirely on `localhost`. It never asks for a private key and it never signs anything. Nothing about your collection is uploaded to a third-party service.
+This tool reads your public wallet address, fetches the metadata that on-chain NFTs already point to, downloads the artwork files, and saves everything to your own disk. It runs entirely on `localhost` (default port 5000; change with `PORT=xxxx` in `.env`). It never asks for a private key and it never signs anything. Nothing about your collection is uploaded to a third-party service.
 
 ## What this tool will never do
 
