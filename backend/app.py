@@ -1,11 +1,12 @@
 """
-NFT Metadata Tool - Flask Backend
+NFT Preservation Tool - Flask Backend
 Serves API endpoints and static frontend files
 """
-from flask import Flask, send_from_directory, jsonify
+from flask import Flask, Response, request, send_from_directory, jsonify
 from flask_cors import CORS
 import mimetypes
 import os
+import re
 
 # Fix Windows MIME type mapping for JS files
 mimetypes.add_type('application/javascript', '.js')
@@ -32,16 +33,187 @@ app.register_blueprint(proxy_bp, url_prefix='/api/proxy')
 app.register_blueprint(collection_bp, url_prefix='/api/collection')
 app.register_blueprint(db_bp, url_prefix='/api/db')
 
+
+# Warm the update-check cache in the background so the first dashboard
+# load already has a fresh answer. Daemon thread so it can't block shutdown.
+def _prime_version_cache():
+    try:
+        from backend.services.version import check_for_update
+        check_for_update(force=True)
+    except Exception:
+        # Version check is a nicety — never crash startup because of it.
+        pass
+
+
+# Only run in the reloader child (when debug=True forks) or when debug=False,
+# to avoid double-hitting GitHub on every reload.
+if os.environ.get('WERKZEUG_RUN_MAIN') == 'true' or not app.debug:
+    import threading
+    threading.Thread(target=_prime_version_cache, daemon=True).start()
+
+
 # Serve frontend static files
 @app.route('/')
 def serve_index():
     """Serve the main HTML file."""
     return send_from_directory(app.static_folder, 'index.html')
 
+# ---------------------------------------------------------------------------
+# Tester console shim
+#
+# When the Backup Tester loads an HTML piece in its iframe, it appends
+# `?testerConsole=1` so the server can inject a small error-capture script
+# into the <head>. The shim runs synchronously before any artwork code, so
+# it catches errors that would otherwise happen before the tester's JS can
+# attach listeners to the new iframe window (race condition fixed).
+#
+# The shim wraps console.error/warn, window 'error' + 'unhandledrejection',
+# fetch, and XMLHttpRequest — and postMessages every failure up to the
+# parent (the tester page) so it can render them in the visible console
+# panel. Non-tester requests (no flag, or non-HTML files) stream through
+# send_from_directory unchanged.
+# ---------------------------------------------------------------------------
+
+_TESTER_CONSOLE_SHIM = """<script>
+(function(){
+    var parent = window.parent;
+    if (!parent || parent === window) return;
+    function send(level, message){
+        try { parent.postMessage({type:'tester-console', level:level, message:String(message)}, '*'); }
+        catch(e){}
+    }
+    // console.error / console.warn passthrough
+    ['error','warn'].forEach(function(level){
+        var orig = console[level];
+        console[level] = function(){
+            var parts = [];
+            for (var i=0; i<arguments.length; i++) {
+                var a = arguments[i];
+                try {
+                    if (a instanceof Error) parts.push(a.stack || a.message || String(a));
+                    else if (typeof a === 'object') parts.push(JSON.stringify(a));
+                    else parts.push(String(a));
+                } catch(e){ parts.push(String(a)); }
+            }
+            send(level, parts.join(' '));
+            return orig.apply(console, arguments);
+        };
+    });
+    // Runtime JS errors and resource load failures. Capture phase = true so
+    // <img>/<script>/<link> errors bubble here before the artwork swallows them.
+    window.addEventListener('error', function(e){
+        if (e.target && e.target !== window) {
+            var t = e.target;
+            var src = t.src || t.href || '';
+            if (src) {
+                var file = String(src).split('/').pop().split('?')[0];
+                send('error', 'Failed to load: ' + file);
+            }
+        } else if (e.message) {
+            var loc = e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '';
+            send('error', e.message + loc);
+        }
+    }, true);
+    window.addEventListener('unhandledrejection', function(e){
+        var r = e.reason;
+        send('error', (r && (r.message || r.stack)) ? (r.message || r.stack) : String(r));
+    });
+    // fetch wrapper — catches non-2xx and network failures.
+    var origFetch = window.fetch;
+    if (origFetch) {
+        window.fetch = function(){
+            var args = arguments;
+            var url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+            return origFetch.apply(this, args).then(function(resp){
+                if (!resp.ok) {
+                    var file = String(url).split('/').pop().split('?')[0];
+                    send('error', 'Fetch ' + resp.status + ': ' + file);
+                }
+                return resp;
+            }).catch(function(err){
+                var file = String(url).split('/').pop().split('?')[0];
+                send('error', 'Fetch failed: ' + file);
+                throw err;
+            });
+        };
+    }
+    // XHR wrapper — p5.loadFont / loadJSON / loadImage all route through here.
+    var OrigXHR = window.XMLHttpRequest;
+    if (OrigXHR) {
+        var origOpen = OrigXHR.prototype.open;
+        OrigXHR.prototype.open = function(method, url){
+            this._tcUrl = url;
+            return origOpen.apply(this, arguments);
+        };
+        var origSend = OrigXHR.prototype.send;
+        OrigXHR.prototype.send = function(){
+            var self = this;
+            this.addEventListener('loadend', function(){
+                if (self.status >= 400 || self.status === 0) {
+                    var u = String(self._tcUrl || '');
+                    var file = u.split('/').pop().split('?')[0];
+                    if (file) send('error', (self.status || 'failed') + ': ' + file);
+                }
+            });
+            return origSend.apply(this, arguments);
+        };
+    }
+    send('info', 'Tester console attached');
+})();
+</script>
+"""
+
+
+def _inject_tester_shim(html_bytes: bytes) -> bytes:
+    """Prepend the tester-console shim into the served HTML.
+
+    Tries to place it right after <head> so it runs before any artwork
+    <script> tag. Falls back to before <body>, then to the very top.
+    Case-insensitive tag match.
+    """
+    try:
+        text = html_bytes.decode('utf-8', errors='replace')
+    except Exception:
+        return html_bytes
+    shim = _TESTER_CONSOLE_SHIM
+    m = re.search(r'<head\b[^>]*>', text, flags=re.IGNORECASE)
+    if m:
+        idx = m.end()
+        text = text[:idx] + shim + text[idx:]
+    else:
+        m = re.search(r'<body\b[^>]*>', text, flags=re.IGNORECASE)
+        if m:
+            idx = m.start()
+            text = text[:idx] + shim + text[idx:]
+        else:
+            text = shim + text
+    return text.encode('utf-8')
+
+
 @app.route('/backups/<path:path>', methods=['GET', 'POST', 'PUT', 'OPTIONS', 'HEAD'])
 def serve_backup(path):
-    """Serve backup artwork files (HTML, JS deps, images) via local server to avoid CORS."""
+    """Serve backup artwork files (HTML, JS deps, images) via local server.
+
+    HTML requests with ?testerConsole=1 get the console-capture shim injected
+    at the top of <head>. All other requests stream the file unchanged —
+    important for hot paths like fetching hundreds of small texture files
+    during a Three.js artwork load.
+    """
     backups_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'backups')
+    inject = request.args.get('testerConsole') == '1'
+    lower = path.lower()
+    is_html = lower.endswith('.html') or lower.endswith('.htm')
+    if inject and is_html and request.method == 'GET':
+        file_path = os.path.join(backups_dir, path)
+        if os.path.isfile(file_path):
+            with open(file_path, 'rb') as f:
+                html = f.read()
+            html = _inject_tester_shim(html)
+            resp = Response(html, mimetype='text/html; charset=utf-8')
+            # Don't let the browser cache the injected version — a re-fetch
+            # without the flag should return the pristine file.
+            resp.headers['Cache-Control'] = 'no-store'
+            return resp
     return send_from_directory(backups_dir, path)
 
 @app.route('/tester')

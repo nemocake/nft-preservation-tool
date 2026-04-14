@@ -280,11 +280,76 @@ def _detect_medium(anim_url, img_url):
     return ''
 
 
+# Ground-truth medium from what the fetch pipeline actually wrote to disk.
+# Overrides the URL-based heuristic above — which mislabels static images
+# as "Software" when metadata.animation_url happens to be an IPFS PNG
+# (e.g. HEN/Teia pixel-art pieces like Travess Smalley's Pixel Rugs).
+#
+# Kept intentionally conservative: only extensions whose medium is
+# unambiguous from the file alone. Leave '' for anything that could
+# legitimately be either a static image or a runtime artifact (e.g.
+# SVG can be a program, GIF can be an image or an animation).
+_BACKUP_EXT_TO_MEDIUM = {
+    '.png': 'Image',
+    '.jpg': 'Image',
+    '.jpeg': 'Image',
+    '.webp': 'Image',
+    '.bmp': 'Image',
+    '.avif': 'Image',
+    '.tiff': 'Image',
+    '.tif': 'Image',
+    '.mp4': 'Video',
+    '.webm': 'Video',
+    '.mov': 'Video',
+    '.m4v': 'Video',
+    '.html': 'Software',
+    '.htm': 'Software',
+}
+
+
+def medium_from_backup_ext(ext):
+    """Map a downloaded artwork file extension to a medium value.
+
+    Returns '' when the extension doesn't unambiguously indicate a medium
+    so the caller can fall back to URL-based heuristics or leave the
+    existing value alone.
+    """
+    if not ext:
+        return ''
+    return _BACKUP_EXT_TO_MEDIUM.get(str(ext).lower().strip(), '')
+
+
+def reconcile_medium_for_item(conn, item_id, backup_media_ext):
+    """Set `medium` for a single row based on what landed on disk.
+
+    No-op when the extension doesn't map to anything definitive. Always
+    overwrites — if the real artwork is a PNG, the medium is Image, even
+    if a prior classify pass guessed Software from metadata hints.
+    """
+    medium = medium_from_backup_ext(backup_media_ext)
+    if not medium:
+        return False
+    conn.execute(
+        "UPDATE nfts SET medium=?, updated_at=datetime('now') WHERE id=?",
+        (medium, item_id),
+    )
+    return True
+
+
 def classify_collection():
-    """Auto-detect platform and medium for all items based on token_uri and URLs."""
+    """Auto-detect platform and medium for all items.
+
+    Medium source of truth (in order of reliability):
+    1. backup_media_ext — what the fetcher actually wrote to disk. Only
+       used when the extension unambiguously maps to a medium.
+    2. _detect_medium() — URL-based heuristic. Fallback for items with
+       no backup yet or ambiguous extensions (e.g. SVG, GIF).
+    """
     conn = get_db()
     rows = conn.execute(
-        'SELECT id, token_uri, contract_address, chain, metadata_image, metadata_animation_url FROM nfts'
+        'SELECT id, token_uri, contract_address, chain, '
+        'metadata_image, metadata_animation_url, backup_media_ext '
+        'FROM nfts'
     ).fetchall()
 
     platform_set = 0
@@ -293,7 +358,10 @@ def classify_collection():
         d = dict(r)
         updates = {}
         platform = _detect_platform(d.get('token_uri'), d.get('contract_address'), d.get('chain'))
-        medium = _detect_medium(d.get('metadata_animation_url'), d.get('metadata_image'))
+        # Prefer ground-truth extension; fall back to URL heuristic.
+        medium = medium_from_backup_ext(d.get('backup_media_ext'))
+        if not medium:
+            medium = _detect_medium(d.get('metadata_animation_url'), d.get('metadata_image'))
         if platform:
             updates['platform'] = platform
         if medium:

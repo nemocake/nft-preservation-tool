@@ -348,6 +348,7 @@
 
                 <button class="btn-secondary" id="btn-note">Note</button>
                 <button class="btn-ipfs-issue" id="btn-ipfs-issue" title="Flag IPFS availability issue">IPFS Issue</button>
+                <button class="btn-secondary" id="btn-report" title="Report an issue with this token">Report</button>
                 <button class="btn-refetch" id="btn-refetch">Re-fetch</button>
                 <button class="btn-patch" id="btn-patch">Patch</button>
                 <div class="refetch-log" id="refetch-log"></div>
@@ -425,6 +426,31 @@
                     <div class="note-modal-buttons">
                         <button class="btn-primary" id="btn-save-ipfs-issue">Save</button>
                         <button class="btn-secondary" id="btn-cancel-ipfs-issue">Cancel</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Report modal — pre-filled template for GitHub issue or DM -->
+            <div class="note-modal-overlay" id="report-modal" style="display:none;">
+                <div class="note-modal report-modal">
+                    <h3>Report This Token</h3>
+                    <p class="report-modal-desc">
+                        Pre-filled with this token's identity and any console errors.
+                        Adjust the <em>Issue</em> and <em>Additional context</em> sections
+                        before copying or opening a GitHub issue. Reports help improve the
+                        fetch pipeline for everyone.
+                    </p>
+                    <p class="report-modal-reach">
+                        Or reach out directly:
+                        <a href="https://www.x.com/DlSPUTED" target="_blank" rel="noopener">X / Twitter @nemocake</a>
+                        &middot;
+                        <span class="report-modal-discord" title="Click to copy">Discord: <code>nemocake</code></span>
+                    </p>
+                    <textarea id="report-text" rows="14" spellcheck="false"></textarea>
+                    <div class="note-modal-buttons">
+                        <button class="btn-primary" id="btn-report-copy">Copy to clipboard</button>
+                        <button class="btn-secondary" id="btn-report-github">Open GitHub issue</button>
+                        <button class="btn-secondary" id="btn-report-close">Close</button>
                     </div>
                 </div>
             </div>

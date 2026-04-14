@@ -36,12 +36,21 @@ python manage.py serve
 
 `setup` asks for an [Alchemy API key](https://www.alchemy.com/) (free tier is fine) and your wallet address(es), writes a `.env`, and runs an initial scan. `serve` launches the dashboard at http://localhost:5000 by default. If port 5000 is already taken on your machine, set `PORT=5055` (or any free port) in `.env` and the dashboard will move with it.
 
-**Double-click launchers** — after the first install, you can skip the terminal:
+### One-click start (after first install)
 
-- Windows: double-click `start.bat` (or run `create_shortcut.ps1` once for a desktop shortcut).
-- macOS: double-click `start.command`. The first time, macOS may prompt you to allow it in *System Settings → Privacy & Security*. If Gatekeeper blocks it, run `xattr -d com.apple.quarantine start.command` once from Terminal.
+Once `pip install` and `python manage.py setup` have run once, you don't need the terminal again. Pick the launcher for your OS and double-click:
 
-Both launchers auto-activate `./venv` if it exists, so you get the same environment as the manual `pip install`.
+- **Windows:** double-click `start.bat`. For a persistent shortcut, run `create_shortcut.ps1` once — it drops an icon on your desktop that launches the tool directly.
+- **macOS:** double-click `start.command`. First time only, macOS may prompt you via Gatekeeper (*System Settings → Privacy & Security*); if it blocks you silently, run `xattr -d com.apple.quarantine start.command` in Terminal once.
+- **Linux / any shell:** `./start.command` also works from a terminal.
+
+Each launcher:
+
+1. Auto-activates the local `venv/` if present.
+2. Boots the Flask server on port `5000` (or your `.env` `PORT`).
+3. **Automatically opens your default browser** to the dashboard — about 1.5s after the server binds the port, so the first page load is ready. Set `NO_OPEN_BROWSER=1` in `.env` to suppress this if you prefer to navigate manually.
+
+Close the terminal window (or `Ctrl+C` inside it) to stop the server.
 
 ## What you'll see after setup
 
@@ -81,6 +90,18 @@ Generative art pipeline for HTML/software pieces is effectively: `download-html`
 ![Backup Tester split view](docs/backup-tester.png)
 
 *The Backup Tester shows each piece in a four-panel split view — rendered artwork, thumbnail, on-chain metadata, and the actual files in the backup folder — with keyboard-driven approve / review / broken flags plus Re-fetch, Patch, and IPFS Issue controls for fixing anything that didn't land cleanly.*
+
+### Report a token
+
+Every piece in the Backup Tester has a **Report** button in the bottom action row. Clicking it opens a pre-filled template with the token's on-chain identity (name, chain, contract, token ID, platform, URIs) and the current console output — exactly the context needed to diagnose a broken fetch.
+
+From the modal you can:
+
+- **Copy to clipboard** — paste into Discord, email, or anywhere you want to share the diagnosis.
+- **Open GitHub issue** — launches a new issue on this repo with the body pre-populated; you just tweak the *Issue* and *Additional context* sections, hit Submit, and you're done.
+- **Reach out directly** — the modal links my X/Twitter (**[@nemocake](https://www.x.com/DlSPUTED)**) and my Discord handle (`nemocake`, click-to-copy) in the same place.
+
+Real reports are the fastest way the fetch pipeline improves. If a piece renders blank, throws a weird error, or pulls the wrong metadata — send it. Nine times out of ten the fix is a small heuristic tweak that benefits every future user's scan of the same contract.
 
 ## Preservation scoring
 
@@ -173,6 +194,49 @@ The web dashboard is under `backend/routes/` (Flask blueprints) + `frontend/` (p
 - Your Alchemy API key and collection database stay in the project folder.
 
 See [SECURITY.md](./SECURITY.md) for the full trust model.
+
+## Updating the tool
+
+The tool moves often — fixes to fetch/scan/classifier land regularly. The dashboard checks GitHub on load and shows a `● N commits behind` indicator in the onboarding modal (plus a small dot on the floating **ⓘ About** button) when a newer version is available.
+
+Two update paths:
+
+**Easy:** run from the project folder:
+
+```
+python manage.py update
+```
+
+This:
+
+1. Refuses to run if you have uncommitted changes to tracked files.
+2. Snapshots `.env` and `backend/data/collection.db` to `.backups/pre-update-<timestamp>/`.
+3. Runs `git pull --ff-only`.
+4. Runs `pip install -q -r requirements.txt` to pick up any new deps.
+5. Prints the git changelog and a rollback command.
+
+**Manual:** same thing, by hand — `git pull && pip install -r requirements.txt`.
+
+After updating, restart the Flask server (`Ctrl+C` + `python manage.py serve`, or just double-click `start.bat` / `start.command` again).
+
+### Your data stays local across updates
+
+Everything user-owned is already gitignored, so `git pull` cannot touch it:
+
+- `.env` (API keys + wallet addresses)
+- `backend/data/collection.db` (your scan + review data)
+- `backups/` (downloaded art files)
+- `venv/` (your Python environment)
+
+On top of that, `init_db()` takes a daily snapshot of the database to `backend/data/collection.db.bak-<YYYYMMDD>` before any schema migrations run (keeps the last 5). And `manage.py update` snapshots `.env` + the DB before every pull. So there are always multiple rollback points available.
+
+**Rollback example** — the update's summary prints these commands verbatim, but for reference:
+
+```
+git reset --hard <previous-commit>
+cp .backups/pre-update-<timestamp>/collection.db backend/data/
+cp .backups/pre-update-<timestamp>/.env .env
+```
 
 ## License
 

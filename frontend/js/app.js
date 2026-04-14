@@ -154,6 +154,111 @@ function init() {
     if (localStorage.getItem('nftToolOnboardingDismissed') !== '1') {
         openOnboarding();
     }
+    // Instantly restore the "update available" dot if we had one last session,
+    // then fire a fresh check — avoids a flicker between page load and
+    // /api/db/version response.
+    applyCachedUpdateDot();
+    checkToolVersion();
+}
+
+// ---------------------------------------------------------------------------
+// Version / auto-update check
+// ---------------------------------------------------------------------------
+
+const VERSION_DOT_CACHE_KEY = 'nftToolUpdateAvailable';
+
+function applyCachedUpdateDot() {
+    try {
+        const raw = localStorage.getItem(VERSION_DOT_CACHE_KEY);
+        if (!raw) return;
+        const { updateAvailable, ts } = JSON.parse(raw);
+        // Trust the cached indicator for 30 minutes, then re-check.
+        if (Date.now() - ts > 30 * 60 * 1000) return;
+        setUpdateDot(updateAvailable);
+    } catch {}
+}
+
+function setUpdateDot(on) {
+    const btn = document.getElementById('btn-show-onboarding');
+    if (!btn) return;
+    btn.classList.toggle('has-update', !!on);
+}
+
+async function checkToolVersion() {
+    try {
+        const r = await fetch(`${API_BASE}/db/version`);
+        if (!r.ok) return renderVersionUnknown();
+        const v = await r.json();
+        renderVersion(v);
+        try {
+            localStorage.setItem(VERSION_DOT_CACHE_KEY, JSON.stringify({
+                updateAvailable: !!v.update_available,
+                ts: Date.now(),
+            }));
+        } catch {}
+    } catch {
+        renderVersionUnknown();
+    }
+}
+
+function renderVersion(v) {
+    const box = document.getElementById('onboarding-version');
+    const shaEl = document.getElementById('version-sha');
+    const dateEl = document.getElementById('version-date');
+    const statusEl = document.getElementById('version-status');
+    const hintEl = document.getElementById('version-update-hint');
+    if (!box || !shaEl || !statusEl) return;
+
+    // ZIP-download install: no git info to show at all.
+    if (!v.is_git_repo) {
+        box.style.display = 'none';
+        setUpdateDot(false);
+        return;
+    }
+
+    box.style.display = '';
+    const localSha = (v.local && v.local.sha) ? v.local.sha.slice(0, 7) : '—';
+    shaEl.textContent = localSha;
+
+    const localDate = v.local && v.local.date ? v.local.date.slice(0, 10) : '';
+    dateEl.textContent = localDate ? `(${localDate})` : '';
+
+    statusEl.className = 'version-status';
+    hintEl.style.display = 'none';
+
+    if (v.error) {
+        statusEl.classList.add('version-status-error');
+        statusEl.textContent = v.error === 'network'
+            ? '? Couldn\'t check — offline'
+            : v.error === 'rate_limited'
+                ? '? Couldn\'t check — GitHub rate-limited'
+                : '? Couldn\'t check for updates';
+        setUpdateDot(false);
+        return;
+    }
+
+    if (v.update_available && v.behind_by > 0) {
+        statusEl.classList.add('version-status-behind');
+        const n = v.behind_by;
+        const when = v.remote && v.remote.date ? ` · updated ${v.remote.date.slice(0, 10)}` : '';
+        statusEl.textContent = `● ${n} commit${n === 1 ? '' : 's'} behind${when}`;
+        hintEl.style.display = '';
+        setUpdateDot(true);
+    } else {
+        statusEl.classList.add('version-status-ok');
+        statusEl.textContent = '✓ Up to date';
+        setUpdateDot(false);
+    }
+}
+
+function renderVersionUnknown() {
+    const box = document.getElementById('onboarding-version');
+    const statusEl = document.getElementById('version-status');
+    if (!box || !statusEl) return;
+    box.style.display = '';
+    statusEl.className = 'version-status version-status-error';
+    statusEl.textContent = '? Couldn\'t check for updates';
+    setUpdateDot(false);
 }
 
 // ---------------------------------------------------------------------------
@@ -758,6 +863,18 @@ a{color:#02b0f4}pre{background:#0a1a20;padding:1em;overflow-x:auto;font-size:.8e
                 openOnboarding();
             });
         }
+    }
+
+    // Copy-to-clipboard for the update command shown in the version panel.
+    const versionCopy = document.getElementById('btn-version-cmd-copy');
+    if (versionCopy) {
+        versionCopy.addEventListener('click', () => {
+            navigator.clipboard.writeText('python manage.py update').then(() => {
+                const prev = versionCopy.textContent;
+                versionCopy.textContent = 'Copied!';
+                setTimeout(() => { versionCopy.textContent = prev; }, 1500);
+            }).catch(() => {});
+        });
     }
 
     // Scoring info modal
@@ -1856,21 +1973,64 @@ function openDetailPanel(item) {
         ? `<div class="detail-missing"><strong>Missing:</strong> ${missingFields.join(', ')}</div>`
         : '';
 
-    // Backup info
-    let backupHtml = '';
-    if (item.backup_source) {
-        const src = item.backup_source === 'html_index' ? 'HTML Index' : 'Folder Match';
-        backupHtml = `
-            <div class="detail-section">
-                <h3>Backup Status</h3>
-                <p><strong>Source:</strong> ${src} (score: ${item.backup_match_score})</p>
-                ${item.backup_path ? `<p><strong>Path:</strong> <code>${escapeHTML(item.backup_path)}</code> ${item.backup_has_media ? `<button class="copy-btn open-folder-btn" data-path="${escapeHTML(item.backup_path)}" data-ext="${escapeHTML(item.backup_media_ext || '.html')}" data-medium="${escapeHTML(item.medium || '')}" title="Open artwork in browser">View</button>` : ''}</p>` : ''}
-                ${item.backup_has_media ? `<p><strong>Media:</strong> ${item.backup_media_ext || 'Yes'}</p>` : '<p><strong>Media:</strong> No file</p>'}
-                ${item.backup_collection_group ? `<p><strong>Collection Group:</strong> ${escapeHTML(item.backup_collection_group)}</p>` : ''}
-            </div>`;
+    // Backup info — reflects the real columns: has_media is the primary
+    // signal (artwork file on disk), backup_path without media means the
+    // folder exists but no fetch has landed yet, and nothing = truly
+    // unbacked-up. backup_source is a legacy scan-backups field that
+    // doesn't fire for items downloaded via Backup Tester Re-fetch, so
+    // we don't gate the whole panel on it anymore.
+    let status, statusCls, statusDetail;
+    if (item.backup_has_media) {
+        status = 'Backed up';
+        statusCls = 'backup-status-ok';
+        const parts = [];
+        if (item.backup_media_ext) parts.push(`<code>artwork${escapeHTML(item.backup_media_ext)}</code>`);
+        if (item.backup_offline_ready) parts.push('offline-ready');
+        statusDetail = parts.length ? parts.join(' · ') : '';
+    } else if (item.backup_path) {
+        status = 'Folder only (no artwork fetched yet)';
+        statusCls = 'backup-status-partial';
+        statusDetail = '';
     } else {
-        backupHtml = `<div class="detail-section"><h3>Backup Status</h3><p class="detail-warn">Not backed up</p></div>`;
+        status = 'Not backed up';
+        statusCls = 'backup-status-none';
+        statusDetail = '';
     }
+
+    // Review flags + IPFS issue surface real problems the user marked
+    // in the tester. All optional — only rendered when present.
+    const reviewLabel = item.backup_review_status === 'ok' ? 'OK'
+        : item.backup_review_status === 'needs_review' ? 'Needs Review'
+        : item.backup_review_status === 'broken' ? 'Broken'
+        : '';
+    const reviewHtml = reviewLabel
+        ? `<p><strong>Review:</strong> <span class="backup-review-${item.backup_review_status}">${reviewLabel}</span>${item.backup_review_note ? ` — ${escapeHTML(item.backup_review_note)}` : ''}</p>`
+        : '';
+    const ipfsIssueHtml = item.backup_ipfs_issue
+        ? `<p><strong>IPFS Issue:</strong> <span class="backup-ipfs-issue">${escapeHTML(item.backup_ipfs_issue)}</span></p>`
+        : '';
+
+    // scan-backups legacy match metadata — shown as a small supplemental
+    // line when present, never as the primary "is it backed up" signal.
+    const matchHtml = item.backup_source
+        ? `<p class="backup-match-note"><small>Matched via ${item.backup_source === 'html_index' ? 'HTML index' : 'folder scan'} (score: ${item.backup_match_score})</small></p>`
+        : '';
+
+    // Jump-to-tester — loads this exact item in the Backup Tester via the
+    // hash route the tester already handles (#item-<id>). Opens in a new
+    // tab so the Collection view stays where it was.
+    const openInTesterBtn = `<a href="/tester.html#item-${item.id}" target="_blank" rel="noopener" class="btn-open-in-tester">Open in Backup Tester &rarr;</a>`;
+
+    const backupHtml = `
+        <div class="detail-section">
+            <h3>Backup Status</h3>
+            <p class="backup-status-line ${statusCls}"><strong>${status}</strong>${statusDetail ? ` &nbsp;·&nbsp; ${statusDetail}` : ''}</p>
+            ${item.backup_path ? `<p><strong>Path:</strong> <code>${escapeHTML(item.backup_path)}</code>${item.backup_has_media ? ` <button class="copy-btn open-folder-btn" data-path="${escapeHTML(item.backup_path)}" data-ext="${escapeHTML(item.backup_media_ext || '.html')}" data-medium="${escapeHTML(item.medium || '')}" title="Open artwork in browser">View</button>` : ''}</p>` : ''}
+            ${reviewHtml}
+            ${ipfsIssueHtml}
+            ${matchHtml}
+            <div class="backup-actions">${openInTesterBtn}</div>
+        </div>`;
 
     content.innerHTML = `
         <h2 class="detail-title">${escapeHTML(item.name || '')}</h2>
@@ -2832,9 +2992,10 @@ function _initValDataMgmt() {
 // Initialize on load
 document.addEventListener('DOMContentLoaded', init);
 
-// Global functions for inline event handlers
-window.removeEthWallet = removeEthWallet;
-window.removeXtzWallet = removeXtzWallet;
+// Global functions exposed for inline event handlers (onclick="...") in
+// dynamically-rendered markup. Keep this list in sync with actual
+// function definitions — stale entries throw ReferenceError on load.
+window.removeDbWallet = removeDbWallet;
 window.openModal = openModal;
 window.toggleSelect = toggleSelect;
 window.toggleHide = toggleHide;

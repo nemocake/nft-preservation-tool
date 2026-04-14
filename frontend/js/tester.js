@@ -215,7 +215,7 @@ function toggleSplitView() {
 
 // ── Core logic ───────────────────────────────────────────────────
 
-async function loadQueue() {
+async function loadQueue(targetId = null) {
     try {
         const data = await fetchQueue();
         state.queue = data.ids || [];
@@ -229,7 +229,13 @@ async function loadQueue() {
         updateStats();
         updateProgress();
 
-        if (state.queue.length > 0) {
+        // If the caller passed an explicit target (deep link from Collection
+        // view), prefer loading that specific item — even if it isn't in
+        // the filtered queue. Otherwise fall back to the first queue item
+        // or the empty-state message.
+        if (targetId) {
+            await loadItemById(targetId);
+        } else if (state.queue.length > 0) {
             loadItem(0);
         } else {
             state.currentIndex = -1;
@@ -245,8 +251,19 @@ async function loadQueue() {
 
 async function loadItem(index) {
     if (index < 0 || index >= state.queue.length) return;
-    state.currentIndex = index;
     const id = state.queue[index];
+    return loadItemById(id, index);
+}
+
+// Load a specific item by id. Used for deep-links from the Collection view
+// (#item-<id>) — the target may not be in the filtered queue, so we still
+// render the panels but set currentIndex to -1 so Prev/Next fall back to
+// the first real queue item.
+async function loadItemById(id, indexInQueue) {
+    if (typeof indexInQueue !== 'number') {
+        indexInQueue = state.queue.indexOf(id);
+    }
+    state.currentIndex = indexInQueue;
 
     try {
         const item = await fetchItem(id);
@@ -337,7 +354,12 @@ function renderPreview(item) {
 
     if (ext === '.html' || isSoftwareSvg) {
         const iframe = document.createElement('iframe');
-        iframe.src = item.backup_url;
+        // Append testerConsole=1 so the /backups/ route injects the
+        // console-capture shim before any artwork <script> runs. Closes
+        // the race where attachIframeListeners misses early errors.
+        const url = new URL(item.backup_url, window.location.origin);
+        url.searchParams.set('testerConsole', '1');
+        iframe.src = url.toString();
         // No sandbox — local backup files, not untrusted content
         iframe.allow = 'autoplay; microphone; camera; web-share';
         attachIframeListeners(iframe);
@@ -843,6 +865,109 @@ async function saveNote() {
     } catch (err) {
         console.error('Failed to save note:', err);
     }
+}
+
+// ── Report modal ─────────────────────────────────────────────────
+// Generates a copy-ready template with the token's on-chain identity and
+// the current tester console output, so users can paste into a GitHub
+// issue or send directly. Helps us keep improving the fetch pipeline.
+
+const REPORT_REPO_URL = 'https://github.com/nemocake/nft-preservation-tool';
+
+function buildReportTemplate() {
+    const item = state.currentItem || {};
+    const name = item.name || 'Unnamed';
+    const contract = item.contract_address || '(unknown)';
+    const tokenId = item.token_id != null ? String(item.token_id) : '(unknown)';
+    const chain = item.chain || '(unknown)';
+    const platform = item.platform || '-';
+    const medium = item.medium || '-';
+    const tokenUri = item.token_uri || '-';
+    const metaImage = item.metadata_image || '-';
+    const metaAnim = item.metadata_animation_url || '-';
+    const mediaExt = item.backup_media_ext || '-';
+
+    // Pull whatever the tester console has captured for this session.
+    // errorEntries is the array maintained by addConsoleEntry.
+    let consoleBlock = '(no console output captured)';
+    if (Array.isArray(errorEntries) && errorEntries.length) {
+        consoleBlock = errorEntries
+            .map(e => `[${(e.level || 'info').toUpperCase()}] ${e.message}`)
+            .join('\n');
+    }
+
+    return [
+        `## Token report`,
+        ``,
+        `**Name:** ${name}`,
+        `**Chain:** ${chain}`,
+        `**Contract:** \`${contract}\``,
+        `**Token ID:** \`${tokenId}\``,
+        `**Platform:** ${platform}`,
+        `**Medium:** ${medium}`,
+        `**Backup media:** ${mediaExt}`,
+        ``,
+        `### On-chain references`,
+        `- token_uri: \`${tokenUri}\``,
+        `- metadata.image: \`${metaImage}\``,
+        `- metadata.animation_url: \`${metaAnim}\``,
+        ``,
+        `### Issue`,
+        `<!-- describe what went wrong, e.g. artwork won't render, missing fonts, blank iframe -->`,
+        ``,
+        `### Tester console output`,
+        '```',
+        consoleBlock,
+        '```',
+        ``,
+        `### Additional context`,
+        `<!-- anything else: which browser, whether Re-fetch / Patch were tried, screenshots -->`,
+        ``,
+        `---`,
+        `_Sent via the NFT Preservation Tool · reach out: X/Twitter [@nemocake](https://www.x.com/DlSPUTED) · Discord \`nemocake\`_`,
+        ``,
+    ].join('\n');
+}
+
+function openReportModal() {
+    const overlay = document.getElementById('report-modal');
+    const textarea = document.getElementById('report-text');
+    if (!overlay || !textarea) return;
+    textarea.value = buildReportTemplate();
+    overlay.style.display = 'flex';
+    // Select the first editable line so the user can type immediately
+    textarea.focus();
+}
+
+function closeReportModal() {
+    const overlay = document.getElementById('report-modal');
+    if (overlay) overlay.style.display = 'none';
+}
+
+function copyReportToClipboard() {
+    const textarea = document.getElementById('report-text');
+    const btn = document.getElementById('btn-report-copy');
+    if (!textarea || !btn) return;
+    const original = btn.textContent;
+    navigator.clipboard.writeText(textarea.value).then(() => {
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = original; }, 1500);
+    }).catch(() => {
+        // Fallback for older browsers: manual selection
+        textarea.select();
+        try { document.execCommand('copy'); btn.textContent = 'Copied!'; }
+        catch { btn.textContent = 'Copy failed'; }
+        setTimeout(() => { btn.textContent = original; }, 1500);
+    });
+}
+
+function openReportOnGitHub() {
+    const textarea = document.getElementById('report-text');
+    const item = state.currentItem || {};
+    const body = textarea ? textarea.value : buildReportTemplate();
+    const title = `[token] ${item.name || 'Unnamed'} — issue`;
+    const url = `${REPORT_REPO_URL}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+    window.open(url, '_blank', 'noopener');
 }
 
 // ── IPFS issue modal ─────────────────────────────────────────────
@@ -1698,6 +1823,45 @@ function handleSearchKeydown(e) {
 
 let errorEntries = [];
 
+// Known-benign noise — messages we still surface for transparency but mark
+// as "benign" so they don't inflate the "N errors" counter or scare users
+// when nothing is actually broken. Each pattern is matched case-insensitive
+// against the message; the classifier runs inside addConsoleEntry so every
+// call site (postMessage shim, direct calls, Performance scan) gets the
+// same treatment for free.
+//
+// - `bundle.js` ships with the fxhash project template; artists who write
+//   plain p5 without a bundler never produce it but don't strip the
+//   <script> tag, so it 404s on a huge fraction of fxhash pieces.
+// - favicon / apple-touch-icon are browser auto-requests on every page
+//   that NFT backups almost never ship.
+const BENIGN_ERROR_PATTERNS = [
+    /\bbundle\.js\b/i,
+    /\bfavicon\.ico\b/i,
+    /\bapple-touch-icon(?:-precomposed)?(?:-\d+x\d+)?\.png\b/i,
+];
+
+function isBenignError(message) {
+    if (typeof message !== 'string' || !message) return false;
+    return BENIGN_ERROR_PATTERNS.some(p => p.test(message));
+}
+
+// Listen for postMessage events from the injected tester-console shim.
+// This is the primary path — the shim runs BEFORE any artwork code and
+// surfaces everything (synchronous errors, XHR/fetch failures, resource
+// load errors) that attachIframeListeners would miss due to window-object
+// reset during iframe navigation.
+window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || typeof d !== 'object' || d.type !== 'tester-console') return;
+    const level = d.level === 'warn' ? 'warn'
+        : d.level === 'info' ? 'info'
+        : 'error';
+    const message = typeof d.message === 'string' ? d.message : String(d.message || '');
+    if (!message) return;
+    addConsoleEntry(level, message);
+});
+
 function clearConsole() {
     errorEntries = [];
     dom.errorConsole.innerHTML = '<div class="console-no-errors">No errors</div>';
@@ -1708,6 +1872,13 @@ function addConsoleEntry(level, message) {
     // Remove the "no errors" placeholder
     const placeholder = dom.errorConsole.querySelector('.console-no-errors');
     if (placeholder) placeholder.remove();
+
+    // Downgrade known-benign errors (e.g. fxhash template bundle.js 404s,
+    // favicon requests) to a dedicated "benign" level. Still visible, but
+    // visually de-emphasized and excluded from the error/warn counters.
+    if (level === 'error' && isBenignError(message)) {
+        level = 'benign';
+    }
 
     const entry = { level, message, time: new Date().toLocaleTimeString() };
     errorEntries.push(entry);
@@ -1953,19 +2124,16 @@ function closeTesterInfo() {
 
 document.addEventListener('DOMContentLoaded', () => {
     loadPlatforms();
-    loadQueue().then(() => {
-        // Jump to specific item if hash is #item-{id}
-        const hash = window.location.hash;
-        if (hash && hash.startsWith('#item-')) {
-            const targetId = parseInt(hash.slice(6));
-            if (targetId && state.queue.length > 0) {
-                const idx = state.queue.indexOf(targetId);
-                if (idx >= 0) {
-                    loadItem(idx);
-                }
-            }
-        }
-    });
+    // Honor #item-<id> deep links from the Collection detail panel —
+    // passes the target through to loadQueue so the correct item renders
+    // first (even when it's not in the default filtered queue).
+    const hash = window.location.hash;
+    let targetId = null;
+    if (hash && hash.startsWith('#item-')) {
+        const id = parseInt(hash.slice(6));
+        if (id) targetId = id;
+    }
+    loadQueue(targetId);
 
     // Tab switching + split view toggle
     document.querySelectorAll('.tester-tab').forEach((btn) => {
@@ -2110,6 +2278,35 @@ document.addEventListener('DOMContentLoaded', () => {
     dom.btnIpfsIssue.addEventListener('click', openIpfsIssueModal);
     dom.btnSaveIpfsIssue.addEventListener('click', saveIpfsIssue);
     dom.btnCancelIpfsIssue.addEventListener('click', closeIpfsIssueModal);
+
+    // Report modal — opens a copy-ready template for GitHub issues or DMs.
+    const btnReport = document.getElementById('btn-report');
+    if (btnReport) btnReport.addEventListener('click', openReportModal);
+    const btnReportCopy = document.getElementById('btn-report-copy');
+    if (btnReportCopy) btnReportCopy.addEventListener('click', copyReportToClipboard);
+    const btnReportGithub = document.getElementById('btn-report-github');
+    if (btnReportGithub) btnReportGithub.addEventListener('click', openReportOnGitHub);
+    const btnReportClose = document.getElementById('btn-report-close');
+    if (btnReportClose) btnReportClose.addEventListener('click', closeReportModal);
+    const reportOverlay = document.getElementById('report-modal');
+    if (reportOverlay) {
+        reportOverlay.addEventListener('click', (e) => {
+            if (e.target === reportOverlay) closeReportModal();
+        });
+    }
+    // Click the Discord handle to copy it to the clipboard — saves a step
+    // since Discord usernames aren't a clickable link like X/Twitter.
+    const discordSpan = document.querySelector('.report-modal-discord');
+    if (discordSpan) {
+        discordSpan.style.cursor = 'pointer';
+        discordSpan.addEventListener('click', () => {
+            navigator.clipboard.writeText('nemocake').then(() => {
+                const orig = discordSpan.innerHTML;
+                discordSpan.innerHTML = 'Copied: <code>nemocake</code>';
+                setTimeout(() => { discordSpan.innerHTML = orig; }, 1500);
+            }).catch(() => {});
+        });
+    }
 
     dom.skipReviewed.addEventListener('change', (e) => {
         state.skipReviewed = e.target.checked;

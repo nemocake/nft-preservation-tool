@@ -362,6 +362,18 @@ def scan_wallets_status():
     return jsonify(get_scan_progress())
 
 
+@db_bp.route('/version')
+def get_version():
+    """Return update-availability info for the About modal.
+
+    Cached 6 hours server-side to stay under GitHub's rate limit. Pass
+    ?force=1 to bypass the cache (e.g. the About modal's "Refresh" action).
+    """
+    from backend.services.version import check_for_update
+    force = request.args.get('force') == '1'
+    return jsonify(check_for_update(force=force))
+
+
 @db_bp.route('/config/alchemy-key', methods=['GET', 'POST'])
 def alchemy_key_config():
     """Persist the Alchemy API key to the project's .env file.
@@ -974,11 +986,20 @@ def get_tester_queue():
 
 @db_bp.route('/tester/item/<int:item_id>')
 def get_tester_item(item_id):
-    """Return lightweight item data for the backup tester preview."""
+    """Return item data needed by the Backup Tester preview + Report modal.
+
+    Keeps the payload lean (no large JSON blobs like metadata_attributes or
+    preservation_breakdown), but includes the on-chain identifiers (contract,
+    token_id, chain) and the primary URI fields so the Report template can
+    embed them without a second round-trip.
+    """
     conn = get_db()
     try:
         row = conn.execute("""
-            SELECT id, name, artist, platform, medium, collection_name,
+            SELECT id, name, artist, creator_address, platform, medium,
+                   collection_name, chain, contract_address, token_id,
+                   token_uri, metadata_image, metadata_animation_url,
+                   metadata_external_url, iteration_hash,
                    backup_path, backup_media_ext, backup_has_media,
                    backup_review_status, backup_review_note, backup_ipfs_issue,
                    preservation_score

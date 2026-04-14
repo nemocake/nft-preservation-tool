@@ -37,14 +37,24 @@ _RELATIVE_ASSET_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Matches asset-like filenames in JS files
+# Matches asset-like filenames in JS files.
+# IGNORECASE is deliberate — generative-art sketches frequently use
+# uppercase extensions (`loadFont('JANCIENT.TTF')`, `.WAV`, `.PNG`). Without
+# it those references slip past scanning entirely and leave 404s at runtime.
 _JS_ASSET_RE = re.compile(
-    r'[a-zA-Z0-9_.-]+\.(?:png|jpg|jpeg|gif|svg|webp|json|woff2?|ttf|otf|'
-    r'mp3|wav|ogg|mp4|webm|mov|glb|gltf|obj|mtl|fbx|frag|vert|glsl|'
-    r'csv|xml|data|bin|wasm|txt)'
+    r'[a-zA-Z0-9_.-]+\.(?:png|jpg|jpeg|gif|bmp|webp|avif|svg|ico|json|'
+    r'woff2?|ttf|otf|eot|'
+    r'mp3|wav|ogg|flac|aac|m4a|'
+    r'mp4|webm|mov|m4v|'
+    r'glb|gltf|obj|mtl|fbx|stl|3mf|'
+    r'frag|vert|glsl|'
+    r'hdr|exr|ktx|basis|'
+    r'csv|xml|data|bin|wasm|txt)',
+    re.IGNORECASE,
 )
 
-# False positives from minified JS
+# False positives from minified JS — same IGNORECASE flag so `e.PNG` /
+# `e.TTF` minified-lookup chains get filtered the same way `e.png` does.
 _FALSE_POSITIVE_RE = re.compile(
     r'^(?:'
     r'[a-z]\.(?:obj|vert|json|gif|png|jpg|svg|ttf)'
@@ -57,7 +67,8 @@ _FALSE_POSITIVE_RE = re.compile(
     r'|.*_pInst\.'
     r'|ret\.'
     r'|transaction\.'
-    r'|\.\./)'
+    r'|\.\./)',
+    re.IGNORECASE,
 )
 
 # CSS url() for fonts/images
@@ -729,13 +740,20 @@ def collect_js_asset_candidates(backup_path):
                     if os.path.isfile(os.path.join(backup_path, m)):
                         continue
                     candidates.add(m)
-                # Path-like references
+                # Path-like references — matches "dir/file.ext" strings inside
+                # JS. IGNORECASE mirrors _JS_ASSET_RE so uppercase extensions
+                # (.TTF, .PNG, .WAV) are caught, not just lowercase.
                 for m in re.findall(
                     r'''['"]([a-zA-Z0-9_.-]+/[a-zA-Z0-9_./-]+\.'''
-                    r'''(?:frag|vert|glsl|png|jpg|jpeg|gif|svg|webp|json|mp3|wav|ogg|'''
-                    r'''mp4|webm|mov|obj|mtl|glb|gltf|fbx|woff2?|ttf|otf|csv|xml|'''
-                    r'''data|bin|wasm|txt))['"]''',
+                    r'''(?:frag|vert|glsl|png|jpg|jpeg|gif|bmp|svg|webp|avif|ico|'''
+                    r'''json|mp3|wav|ogg|flac|aac|m4a|'''
+                    r'''mp4|webm|mov|m4v|'''
+                    r'''obj|mtl|glb|gltf|fbx|stl|3mf|'''
+                    r'''woff2?|ttf|otf|eot|'''
+                    r'''hdr|exr|ktx|basis|'''
+                    r'''csv|xml|data|bin|wasm|txt))['"]''',
                     text,
+                    re.IGNORECASE,
                 ):
                     if _FALSE_POSITIVE_RE.match(m):
                         continue

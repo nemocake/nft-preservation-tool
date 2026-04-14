@@ -1,7 +1,9 @@
 """SQLite database layer for the unified NFT collection."""
 
+import glob
 import os
 import re
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 
@@ -17,9 +19,45 @@ def get_db():
     return conn
 
 
+def _snapshot_db_if_stale():
+    """Daily safety snapshot of the DB alongside the live file.
+
+    Runs once per calendar day (first `init_db` call of the day). ALTER
+    TABLE ADD COLUMN is near-impossible to corrupt with, but a snapshot
+    is cheap insurance — and if a future migration ever needs a data
+    transformation, the pre-migration copy is right there for rollback.
+
+    Keeps the last 5 daily snapshots, prunes older. All snapshots live
+    next to the DB file so they inherit its gitignore rule.
+    """
+    if not os.path.isfile(DB_PATH):
+        return
+    today = datetime.now().strftime('%Y%m%d')
+    snap = f"{DB_PATH}.bak-{today}"
+    if not os.path.exists(snap):
+        try:
+            shutil.copy2(DB_PATH, snap)
+        except Exception:
+            # Non-fatal — continue with the migration even if snapshot fails.
+            pass
+    # Prune to the 5 most recent snapshots.
+    try:
+        existing = sorted(glob.glob(f"{DB_PATH}.bak-*"), reverse=True)
+        for old in existing[5:]:
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+
 def init_db():
     """Initialize database schema."""
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    # Snapshot BEFORE any schema statements run so a failed migration can
+    # be rolled back from the daily `.bak-YYYYMMDD` copy.
+    _snapshot_db_if_stale()
     schema_path = os.path.join(os.path.dirname(__file__), 'schema.sql')
     with open(schema_path, 'r') as f:
         schema = f.read()

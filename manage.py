@@ -2,6 +2,7 @@
 
 Usage:
     python manage.py setup                    Interactive first-run setup
+    python manage.py update                   Safely pull latest code + deps (snapshots .env + DB first)
     python manage.py scan-wallet [--skip-prices]  Scan wallets for NFTs + fetch prices
     python manage.py backfill-eth [--limit N] [--force]   Enrich ETH metadata via Alchemy
     python manage.py backfill-xtz [--limit N] [--force]   Enrich XTZ metadata via TzKT
@@ -99,6 +100,151 @@ def cmd_stats():
     print(f"  Spam quarantined:     {spam}")
 
 
+def cmd_update():
+    """Safely pull the latest code + install deps, with a pre-update snapshot.
+
+    Data safety guarantees:
+    - `.env` and `backend/data/collection.db` are copied to
+      `.backups/pre-update-<timestamp>/` before any pull
+    - Pre-flight refuses to run if there are uncommitted changes to
+      tracked files (so an accidental edit doesn't get stomped)
+    - Old pre-update snapshots prune to the most recent 5
+    """
+    import shutil
+    import subprocess
+    from datetime import datetime
+
+    repo_root = os.path.dirname(os.path.abspath(__file__))
+
+    def _line(text=''):
+        print(text)
+
+    def _step(text):
+        print(f"\n[update] {text}")
+
+    def _git(args, check=True, capture=False):
+        kwargs = {'cwd': repo_root}
+        if capture:
+            kwargs['capture_output'] = True
+            kwargs['text'] = True
+        return subprocess.run(['git'] + list(args), check=check, **kwargs)
+
+    # 0. Confirm this is a git checkout.
+    if not os.path.isdir(os.path.join(repo_root, '.git')):
+        print("This install isn't a git repo — can't auto-update.")
+        print("Re-install via `git clone https://github.com/nemocake/nft-preservation-tool.git` "
+              "to enable updates.")
+        return
+
+    # 1. Pre-flight — no uncommitted edits to tracked files.
+    _step("Checking working tree...")
+    result = _git(['status', '--porcelain'], capture=True)
+    dirty = [ln for ln in (result.stdout or '').splitlines() if ln.strip()]
+    if dirty:
+        print("You have uncommitted changes to tracked files:")
+        for ln in dirty[:10]:
+            print(f"  {ln}")
+        print("\nStash or commit them before updating. Your data files "
+              "(.env, DB, backups/) are gitignored and unaffected.")
+        return
+
+    # 2. Record current commit so rollback has a target.
+    before_proc = _git(['rev-parse', 'HEAD'], capture=True)
+    before = (before_proc.stdout or '').strip()
+
+    # 3. Snapshot .env + DB.
+    ts = datetime.now().strftime('%Y%m%d-%H%M%S')
+    snap_dir = os.path.join(repo_root, '.backups', f'pre-update-{ts}')
+    os.makedirs(snap_dir, exist_ok=True)
+    env_path = os.path.join(repo_root, '.env')
+    db_path = os.path.join(repo_root, 'backend', 'data', 'collection.db')
+    _step(f"Snapshotting data to {os.path.relpath(snap_dir, repo_root)}...")
+    snapped = []
+    if os.path.isfile(env_path):
+        shutil.copy2(env_path, os.path.join(snap_dir, '.env'))
+        snapped.append('.env')
+    if os.path.isfile(db_path):
+        shutil.copy2(db_path, os.path.join(snap_dir, 'collection.db'))
+        snapped.append('collection.db')
+    with open(os.path.join(snap_dir, 'COMMIT-BEFORE.txt'), 'w', encoding='utf-8') as f:
+        f.write(f"{before}\n")
+    for name in snapped:
+        print(f"  Snapshot saved: {name}")
+    print(f"  Pre-update commit: {before[:7]}")
+
+    # 4. git pull.
+    _step("Pulling latest code...")
+    try:
+        _git(['pull', '--ff-only'])
+    except subprocess.CalledProcessError:
+        print("\nGit pull failed. Your snapshot is intact:")
+        print(f"  {snap_dir}")
+        print("\nIf you had local changes or a merge conflict, resolve and "
+              "re-run `python manage.py update`. To revert, run:")
+        print(f"  git reset --hard {before[:7]}")
+        return
+
+    # 5. Detect whether anything actually changed.
+    after_proc = _git(['rev-parse', 'HEAD'], capture=True)
+    after = (after_proc.stdout or '').strip()
+    if before == after:
+        _step("Already up to date — nothing to install.")
+        # Clean the no-op snapshot to avoid clutter.
+        try:
+            shutil.rmtree(snap_dir)
+        except OSError:
+            pass
+        return
+
+    # 6. Install any new Python deps.
+    _step("Installing Python dependencies...")
+    try:
+        subprocess.run(
+            [sys.executable, '-m', 'pip', 'install', '-q', '-r',
+             os.path.join(repo_root, 'requirements.txt')],
+            cwd=repo_root,
+            check=True,
+        )
+    except subprocess.CalledProcessError as e:
+        print(f"\npip install failed (exit {e.returncode}).")
+        print(f"Code was updated to {after[:7]} but dependencies may be stale.")
+        print(f"Try manually: pip install -r requirements.txt")
+        print(f"To fully revert: git reset --hard {before[:7]}")
+        return
+
+    # 7. Changelog.
+    _step("What changed:")
+    try:
+        log = _git(['log', '--oneline', f'{before}..{after}'], capture=True)
+        for ln in (log.stdout or '').splitlines():
+            print(f"  {ln}")
+    except subprocess.CalledProcessError:
+        pass
+
+    # 8. Prune old snapshots — keep the 5 most recent pre-update dirs.
+    try:
+        import glob
+        snap_root = os.path.join(repo_root, '.backups')
+        all_snaps = sorted(glob.glob(os.path.join(snap_root, 'pre-update-*')), reverse=True)
+        for old in all_snaps[5:]:
+            try:
+                shutil.rmtree(old)
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+    # 9. Summary + rollback escape hatch.
+    _line()
+    _line(f"Updated {before[:7]} → {after[:7]}")
+    _line(f"Restart the server to pick up the new code.")
+    _line()
+    _line(f"To revert:")
+    _line(f"  git reset --hard {before[:7]}")
+    _line(f"  cp .backups/pre-update-{ts}/collection.db backend/data/")
+    _line()
+
+
 def main():
     init_db()
 
@@ -110,6 +256,8 @@ def main():
 
     if cmd == 'setup':
         cmd_setup()
+    elif cmd == 'update':
+        cmd_update()
     elif cmd == 'scan-wallet':
         skip_prices = '--skip-prices' in sys.argv
         cmd_scan_wallet(skip_prices=skip_prices)

@@ -150,6 +150,11 @@ def download_missing_html(dry_run=False, limit=None):
                 backup_path=?, updated_at=? WHERE id=?""",
             (backup_path, datetime.now(timezone.utc).isoformat(), row['id'])
         )
+        try:
+            from backend.services.backfill_metadata import reconcile_medium_for_item
+            reconcile_medium_for_item(conn, row['id'], '.html')
+        except Exception:
+            pass
 
         loc_result = localize_single(backup_path)
 
@@ -282,6 +287,14 @@ def refetch_single(item_id, on_progress=None, artwork_url_override=None,
             backup_path=?, backup_offline_ready=?, updated_at=? WHERE id=?""",
         (fetched_ext, backup_path, offline_ready, now, item_id)
     )
+    # Now that we know what actually landed on disk, reconcile the medium
+    # column from the file extension. Catches mislabelled "Software" items
+    # whose real artwork is a static PNG/video/etc.
+    try:
+        from backend.services.backfill_metadata import reconcile_medium_for_item
+        reconcile_medium_for_item(conn, item_id, fetched_ext)
+    except Exception:
+        pass
     conn.commit()
     conn.close()
 
@@ -442,6 +455,11 @@ def _try_onchfs(urls, row, backup_path, item_id, conn, log, result):
                     backup_path=?, backup_offline_ready=1, updated_at=? WHERE id=?""",
                 (backup_path, now, item_id)
             )
+            try:
+                from backend.services.backfill_metadata import reconcile_medium_for_item
+                reconcile_medium_for_item(conn, item_id, '.html')
+            except Exception:
+                pass
             conn.commit()
             conn.close()
             result['ok'] = True

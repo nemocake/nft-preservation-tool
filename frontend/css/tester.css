@@ -914,6 +914,13 @@
     color: #888;
 }
 
+/* Known-benign 404s — shown for transparency but de-emphasized so they
+   don't read as real failures. fxhash's dangling bundle.js is the big one. */
+.console-entry.level-benign {
+    color: #777;
+    font-style: italic;
+}
+
 .console-entry .console-badge {
     display: inline-block;
     padding: 0 0.25rem;
@@ -931,6 +938,12 @@
 .console-entry.level-warn .console-badge {
     background: #ffc107;
     color: #000;
+}
+
+.console-entry.level-benign .console-badge {
+    background: #444;
+    color: #bbb;
+    font-style: normal;
 }
 
 .console-no-errors {
@@ -1202,6 +1215,59 @@
     display: flex;
     gap: 0.5rem;
     margin-top: 0.75rem;
+}
+
+/* Report modal — wider than a plain note modal because the template is
+   multi-line and the user will be reading + editing it in place. */
+.report-modal {
+    width: 640px;
+    max-width: 95vw;
+}
+
+.report-modal-desc {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin: 0 0 0.35rem;
+    line-height: 1.4;
+}
+
+/* Reach-out line sits between the description and the textarea — Twitter
+   link + click-to-copy Discord handle. Slightly brighter than the desc so
+   it reads as a call to action without dominating the modal. */
+.report-modal-reach {
+    font-size: 0.72rem;
+    color: var(--text-primary);
+    margin: 0 0 0.75rem;
+    line-height: 1.4;
+}
+
+.report-modal-reach a {
+    color: var(--accent-blue);
+    text-decoration: none;
+}
+
+.report-modal-reach a:hover {
+    text-decoration: underline;
+}
+
+.report-modal-reach code {
+    font-family: var(--font-family);
+    background: var(--bg-secondary);
+    padding: 0 0.25rem;
+    border: 1px solid var(--border);
+}
+
+.report-modal-discord:hover code {
+    background: var(--accent-orange);
+    color: var(--bg-secondary);
+    border-color: var(--accent-orange);
+}
+
+.report-modal textarea {
+    font-size: 0.75rem;
+    line-height: 1.5;
+    font-family: var(--font-family);
+    white-space: pre;
 }
 
 /* Refetch selection modal */
