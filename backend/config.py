@@ -43,8 +43,17 @@ WALLET_XTZ = _parse_wallets('WALLET_XTZ')
 VAULT_ETH = _parse_wallets('VAULT_ETH')
 VAULT_XTZ = _parse_wallets('VAULT_XTZ')
 
-# All configured wallet + vault addresses (used for custody scoring)
-MAIN_VAULTS = WALLET_ETH | WALLET_XTZ | VAULT_ETH | VAULT_XTZ
+# Custody classification. HOT = day-to-day wallets (WALLET_*), VAULT = cold
+# storage (VAULT_*). Scoring tiers: Vault > Hot > External > Burned > Unknown.
+# The `wallets` table's `is_vault` flag overrides these at runtime — these two
+# sets are just the env-derived seed; the authoritative view is built from the
+# DB + env merge in /api/db/config/wallet-classes.
+HOT_WALLETS = WALLET_ETH | WALLET_XTZ
+VAULT_WALLETS = VAULT_ETH | VAULT_XTZ
+
+# Back-compat union still referenced by older code paths (e.g. legacy
+# custody checks, stats "in_vault" counter that counts any configured address).
+MAIN_VAULTS = HOT_WALLETS | VAULT_WALLETS
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 

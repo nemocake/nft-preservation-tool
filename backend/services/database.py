@@ -103,6 +103,28 @@ def init_db():
     except sqlite3.OperationalError:
         pass
 
+    # Seed `.env` wallets into the `wallets` table so the user can manage
+    # everything from the Wallet Profile UI. Idempotent via UNIQUE(address):
+    # existing rows are left alone, so a user who toggled hot↔vault via the
+    # UI won't have their choice reverted by the env seed on next startup.
+    try:
+        from backend.config import WALLET_ETH, WALLET_XTZ, VAULT_ETH, VAULT_XTZ
+        seed = [
+            *((a, 'ETH', 0) for a in WALLET_ETH),
+            *((a, 'XTZ', 0) for a in WALLET_XTZ),
+            *((a, 'ETH', 1) for a in VAULT_ETH),
+            *((a, 'XTZ', 1) for a in VAULT_XTZ),
+        ]
+        for addr, chain, is_vault in seed:
+            if not addr:
+                continue
+            conn.execute(
+                "INSERT OR IGNORE INTO wallets (address, chain, label, is_vault) VALUES (?, ?, '', ?)",
+                (addr, chain, is_vault)
+            )
+    except Exception:
+        pass  # Non-fatal — user can still add wallets via the UI.
+
     # One-shot ownership migration: pre-fix wallet_scan wrote the scanning
     # wallet into owner_address, which conflated "received by us" with
     # "currently held by us" and inflated custody scoring. The new model

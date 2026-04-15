@@ -292,24 +292,29 @@ def fetch_tzkt_tx_value(block_level: int, wallet_address: str, timestamp: str = 
                 max_amount_mutez = amount
                 best_tx = tx
 
-        # If no purchase found, try finding any tx at this level with marketplace entrypoints
+        # Secondary: sales routed through a marketplace proxy contract show
+        # the proxy as `sender`, but the user's wallet as `initiator`. Only
+        # widen the net to `initiator.eq=wallet` — NEVER to arbitrary txs at
+        # the block level. An airdrop / gift / claim has no acquisition tx
+        # at all, and falling back to "any marketplace tx at this block"
+        # attributed a stranger's purchase to every airdropped piece in
+        # the same batch (observed: 24 NFTs all pointing at one unrelated
+        # fulfill_ask from another wallet).
         if max_amount_mutez == 0:
             params2 = {
                 "level": block_level,
-                "amount.gt": 0,
+                "initiator": wallet_address,
                 "status": "applied",
-                "limit": 10
+                "amount.gt": 0,
+                "limit": 20,
             }
             response2 = requests.get(url, params=params2, timeout=10)
             if response2.status_code == 200:
-                transactions2 = response2.json()
-                for tx in transactions2:
+                for tx in response2.json():
                     amount = tx.get("amount", 0)
-                    entrypoint = tx.get("parameter", {}).get("entrypoint", "")
-                    if entrypoint in ["fulfill_ask", "fulfill_bid", "buy", "collect", "swap"]:
-                        if amount > max_amount_mutez:
-                            max_amount_mutez = amount
-                            best_tx = tx
+                    if amount > max_amount_mutez:
+                        max_amount_mutez = amount
+                        best_tx = tx
 
         if not best_tx or max_amount_mutez == 0:
             return ("N/A", "N/A", None)

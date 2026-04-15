@@ -327,39 +327,65 @@ def enrich_nfts_with_metadata_batch(nfts: List[Dict], api_key: str, batch_size: 
             continue
 
         for entry in data.get("nfts", []):
-            contract = entry.get("contract", {}).get("address", "").lower()
-            token_id = str(entry.get("tokenId", ""))
-            key = (contract, token_id)
-            nft = nft_index.get(key)
-            if not nft:
-                continue
+            # Alchemy occasionally returns `null` for `contract` or `raw` on
+            # unparseable entries (weird proxies, reverted constructors, etc).
+            # Normalize every nested dict up front — `.get("x", {})` returns
+            # the default only when the key is missing; when the value is
+            # literally `None`, the `or {}` is what saves us. One bad entry
+            # used to throw and abort the entire 184-NFT enrich batch.
+            try:
+                contract_obj = entry.get("contract") or {}
+                contract = (contract_obj.get("address") or "").lower()
+                token_id = str(entry.get("tokenId") or "")
+                key = (contract, token_id)
+                nft = nft_index.get(key)
+                if not nft:
+                    continue
 
-            raw_meta = entry.get("raw", {}).get("metadata", {}) or {}
-            if not isinstance(raw_meta, dict):
-                raw_meta = {}
-            name = (
-                entry.get("name")
-                or raw_meta.get("name")
-                or entry.get("contract", {}).get("name")
-                or ""
-            )
-            description = entry.get("description") or raw_meta.get("description") or ""
-            image_data = entry.get("image", {}) or {}
-            cached_url = image_data.get("cachedUrl") or image_data.get("thumbnailUrl") or ""
-            original_url = image_data.get("originalUrl") or image_data.get("pngUrl") or ""
-            image = cached_url or original_url
-            animation_url = raw_meta.get("animation_url", "") or ""
-            token_uri = (
-                entry.get("tokenUri")
-                or entry.get("raw", {}).get("tokenUri")
-                or ""
-            )
-            collection_name = (
-                entry.get("collection", {}).get("name")
-                or entry.get("contract", {}).get("name")
-                or entry.get("contract", {}).get("openSeaMetadata", {}).get("collectionName")
-                or ""
-            )
+                raw_obj = entry.get("raw") or {}
+                raw_meta = raw_obj.get("metadata") or {}
+                if not isinstance(raw_meta, dict):
+                    raw_meta = {}
+
+                name = (
+                    entry.get("name")
+                    or raw_meta.get("name")
+                    or contract_obj.get("name")
+                    or ""
+                )
+                description = entry.get("description") or raw_meta.get("description") or ""
+                image_data = entry.get("image") or {}
+                if not isinstance(image_data, dict):
+                    image_data = {}
+                cached_url = image_data.get("cachedUrl") or image_data.get("thumbnailUrl") or ""
+                original_url = image_data.get("originalUrl") or image_data.get("pngUrl") or ""
+                image = cached_url or original_url
+                animation_url = raw_meta.get("animation_url", "") or ""
+                # Prefer the contract-returned tokenURI string (`raw.tokenUri`)
+                # over Alchemy's gateway rewrite (`tokenUri`). The raw field
+                # is what `tokenURI(tokenId)` returns on-chain — the
+                # verifiable source of truth — while the top-level `tokenUri`
+                # is an Alchemy-hosted gateway URL that could be cached,
+                # rewritten, or go away entirely.
+                token_uri = (
+                    raw_obj.get("tokenUri")
+                    or entry.get("tokenUri")
+                    or ""
+                )
+                collection_obj = entry.get("collection") or {}
+                opensea_obj = contract_obj.get("openSeaMetadata") or {}
+                collection_name = (
+                    collection_obj.get("name")
+                    or contract_obj.get("name")
+                    or opensea_obj.get("collectionName")
+                    or ""
+                )
+            except Exception as entry_err:
+                # Don't let one malformed entry kill the whole batch — log
+                # and move on. Previously this caught in the outer handler
+                # and discarded every enriched field for every NFT.
+                print(f"    Skipping malformed Alchemy entry: {entry_err}")
+                continue
 
             nft["name"] = name or nft.get("name") or ""
             nft["description"] = description

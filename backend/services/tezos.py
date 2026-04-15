@@ -217,6 +217,150 @@ def resolve_objkt_aliases(addresses: Set[str]) -> Dict[str, str]:
     return result
 
 
+def _parse_tezos_storage_uri(uri: str) -> Optional[Tuple[str, str]]:
+    """Parse `tezos-storage://<KT1>/token_metadata/<token_id>` into (contract, token_id).
+
+    Returns None for anything else — including contract-level
+    `tezos-storage://<KT1>/metadata/<key>` URIs, which our scanner doesn't synthesize.
+    """
+    if not uri or not uri.startswith('tezos-storage://'):
+        return None
+    body = uri[len('tezos-storage://'):]
+    parts = body.split('/')
+    # Expected: [contract, 'token_metadata', token_id]
+    if len(parts) < 3 or parts[1] != 'token_metadata':
+        return None
+    contract, _, token_id = parts[0], parts[1], parts[2]
+    if not contract.startswith('KT1') or not token_id:
+        return None
+    return contract, token_id
+
+
+def _decode_tzip21_token_info(token_info: Dict) -> Optional[Dict]:
+    """Decode a TZIP-21 `token_info` big-map value into the full metadata dict.
+
+    Layout (per TZIP-16/21):
+      - Each field in token_info is a hex-encoded bytes value.
+      - Key `""` (empty string) is the canonical "metadata pointer" — its
+        decoded bytes are typically a `ipfs://`/`https://`/`ar://` URI that
+        points at the real JSON blob, or (less commonly) an inline JSON
+        document when the contract packs everything directly on-chain.
+      - Some contracts omit the `""` key and instead split the fields
+        (`name`, `description`, etc.) across the map. We handle that too.
+
+    Returns the parsed metadata dict, or None if we can't resolve it.
+    """
+    if not isinstance(token_info, dict):
+        return None
+
+    import json as _json
+
+    def _hex_to_str(hexstr: str) -> Optional[str]:
+        try:
+            return bytes.fromhex(hexstr).decode('utf-8')
+        except (ValueError, UnicodeDecodeError):
+            return None
+
+    # Canonical path: "" key → URI or inline JSON
+    pointer_hex = token_info.get('')
+    if isinstance(pointer_hex, str):
+        decoded = _hex_to_str(pointer_hex)
+        if decoded:
+            decoded = decoded.strip()
+            # Case A: decoded is a URI we can fetch.
+            if decoded.startswith(('ipfs://', 'ar://', 'http://', 'https://')):
+                return _fetch_uri_as_json(decoded)
+            # Case B: decoded is inline JSON (some contracts pack the whole
+            # metadata document into bytes directly).
+            if decoded.startswith('{'):
+                try:
+                    return _json.loads(decoded)
+                except _json.JSONDecodeError:
+                    pass
+
+    # Fallback: no "" key — decode each field individually and assemble a dict.
+    # Rare but valid (TZIP-16 allows key-per-field layout).
+    assembled = {}
+    for k, v in token_info.items():
+        if not k or not isinstance(v, str):
+            continue
+        decoded = _hex_to_str(v)
+        if decoded is None:
+            continue
+        # Try JSON first (lists, dicts); fall back to raw string.
+        try:
+            assembled[k] = _json.loads(decoded)
+        except _json.JSONDecodeError:
+            assembled[k] = decoded
+    return assembled or None
+
+
+def _fetch_uri_as_json(uri: str) -> Optional[Dict]:
+    """Fetch a URI (ipfs://, ar://, http(s)://) and return parsed JSON.
+
+    Uses the project's IPFS gateway fallback chain so a dead gateway doesn't
+    cause an on-chain metadata fetch to fail.
+    """
+    import json as _json
+    from backend.services.fetch.http import fetch
+    from backend.services.fetch.ipfs import try_ipfs_gateways
+
+    if uri.startswith('ipfs://'):
+        cid_path = uri[7:]
+
+        def _get(gateway_url, timeout):
+            resp = fetch(gateway_url, timeout=timeout)
+            if resp.status_code == 200:
+                return resp.json()
+            return None
+
+        try:
+            return try_ipfs_gateways(cid_path, _get, timeout=20)
+        except Exception:
+            return None
+
+    if uri.startswith('ar://'):
+        uri = 'https://arweave.net/' + uri[5:]
+
+    try:
+        resp = fetch(uri, timeout=20)
+        if resp.status_code == 200:
+            return resp.json()
+    except Exception:
+        return None
+    return None
+
+
+def fetch_tezos_storage_metadata(uri: str) -> Optional[Dict]:
+    """Resolve a `tezos-storage://` URI to its full metadata dict.
+
+    This is the on-chain source of truth: the contract's `token_metadata`
+    big-map is the authoritative FA2 metadata pointer, and what ends up in
+    the returned dict is byte-identical to what TzKT / block explorers show.
+    Parity with explorer output is the point — the local sidecar should
+    never carry less data than the chain exposes.
+    """
+    parsed = _parse_tezos_storage_uri(uri)
+    if not parsed:
+        return None
+    contract, token_id = parsed
+
+    try:
+        resp = requests.get(
+            f"https://api.tzkt.io/v1/contracts/{contract}/bigmaps/token_metadata/keys/{token_id}",
+            timeout=API_TIMEOUT,
+        )
+        if resp.status_code != 200:
+            return None
+        body = resp.json() or {}
+    except requests.RequestException:
+        return None
+
+    value = body.get('value') or {}
+    token_info = value.get('token_info') or {}
+    return _decode_tzip21_token_info(token_info)
+
+
 def _synthesize_xtz_token_uri(contract: str, token_id: str) -> str:
     """
     Canonical on-chain pointer for an FA2 token. Tezos contracts don't

@@ -10,11 +10,45 @@ Factors:
 
 import json
 
-from backend.config import MAIN_VAULTS
+from backend.config import HOT_WALLETS, VAULT_WALLETS
 from backend.services.preservation import (
     classify_url, URI_SOURCE_SCORES, METADATA_SCORES, MEDIA_SCORES,
     _score_lookup, _best_media, _classify_all_urls, score_redundancy,
 )
+
+
+def load_wallet_classes(conn=None):
+    """Build {hot, vault} address sets from .env seed + DB `wallets.is_vault`.
+
+    DB flag wins when both name the same address — user's explicit
+    classification overrides the env default. All addresses normalized to
+    lowercase for case-insensitive matching (ETH checksums, XTZ variants).
+    """
+    hot = {a.lower() for a in HOT_WALLETS}
+    vault = {a.lower() for a in VAULT_WALLETS}
+    own_conn = conn is None
+    if own_conn:
+        from backend.services.database import get_db
+        conn = get_db()
+    try:
+        try:
+            rows = conn.execute("SELECT address, is_vault FROM wallets").fetchall()
+        except Exception:
+            rows = []
+        for r in rows:
+            addr = (r['address'] or '').strip().lower()
+            if not addr:
+                continue
+            if r['is_vault']:
+                vault.add(addr)
+                hot.discard(addr)
+            else:
+                hot.add(addr)
+                vault.discard(addr)
+    finally:
+        if own_conn:
+            conn.close()
+    return {'hot': hot, 'vault': vault}
 
 
 def _uri_durability_tier(uri_type):
@@ -128,44 +162,93 @@ def score_completeness(item):
     return {'score': total, 'filled': filled, 'missing': missing}
 
 
-def _is_in_vault(owner_str):
-    """Check if any of our main vaults appear in the owner address(es)."""
-    if not owner_str:
-        return False
-    lower = owner_str.lower()
-    return any(v.lower() in lower for v in MAIN_VAULTS)
+_BURN_ADDRESSES = {
+    '0x0000000000000000000000000000000000000000',
+    '0x000000000000000000000000000000000000dead',
+}
 
 
-def score_custody(item):
-    """Score custody status (5 pts).
+def _classify_address(addr, classes):
+    """Return 'vault' / 'hot' / None for a single address."""
+    if not addr:
+        return None
+    a = addr.strip().lower()
+    if not a:
+        return None
+    if a in classes.get('vault', set()):
+        return 'vault'
+    if a in classes.get('hot', set()):
+        return 'hot'
+    return None
 
-    In-vault items have direct control — we can act to protect them.
-    Items elsewhere are at risk of loss if the holder doesn't preserve.
-    Owner field may contain comma-separated addresses (XTZ editions).
+
+def _classify_owner_field(owner_str, classes):
+    """Classify a comma-separated owner/acquired field.
+
+    Vault beats hot beats external — we take the strongest signal across
+    all addresses in the field. XTZ editions can list many holders.
     """
-    owner = item.get('owner_address') or ''
-    if not owner:
+    if not owner_str:
+        return None
+    best = None
+    for raw in owner_str.split(','):
+        tier = _classify_address(raw, classes)
+        if tier == 'vault':
+            return 'vault'
+        if tier == 'hot':
+            best = 'hot'
+    return best
+
+
+def score_custody(item, classes=None):
+    """Score custody status (5 pts), tiered Vault > Hot > External > Burned.
+
+    Vault (5): in a configured cold-storage wallet — direct control.
+    Hot (3): in a configured hot wallet — control, but higher exposure.
+    External (2): held somewhere else by a human.
+    Burned (1): sent to a burn address.
+    Unknown (0): no signal at all.
+
+    Falls back to `acquired_by_wallet` when `owner_address` is empty — we
+    still know which of our wallets received the token even if current
+    ownership isn't populated (e.g. XTZ paths that don't track current holder).
+    """
+    if classes is None:
+        classes = load_wallet_classes()
+
+    owner = (item.get('owner_address') or '').strip()
+    acquired = (item.get('acquired_by_wallet') or '').strip()
+    source_field = owner or acquired
+
+    if not source_field:
         return {'score': 0, 'status': 'unknown'}
 
-    if _is_in_vault(owner):
-        return {'score': 5, 'status': 'in_vault'}
+    # Burn detection runs first — a burned token can't be in any wallet we own.
+    for raw in source_field.split(','):
+        if raw.strip().lower() in _BURN_ADDRESSES:
+            return {'score': 1, 'status': 'burned'}
 
-    if owner == '0x0000000000000000000000000000000000000000':
-        return {'score': 1, 'status': 'burned'}
+    tier = _classify_owner_field(source_field, classes)
+    if tier == 'vault':
+        return {'score': 5, 'status': 'in_vault'}
+    if tier == 'hot':
+        return {'score': 3, 'status': 'in_hot'}
 
     return {'score': 2, 'status': 'external'}
 
 
-def score_item(item):
+def score_item(item, classes=None):
     """Compute full preservation score for a single item.
 
     Returns dict with total score and breakdown.
     Media accessibility is not computed here (requires network calls).
+    Pass `classes` (from load_wallet_classes) to avoid re-loading it per item
+    in batch paths like recompute_all.
     """
     durability = score_durability(item)
     backup = score_backup(item)
     completeness = score_completeness(item)
-    custody = score_custody(item)
+    custody = score_custody(item, classes=classes)
 
     # Media accessibility: local backup = 15, has URLs = 10, nothing = 0
     accessibility = 0
@@ -204,7 +287,8 @@ def score_and_save_item(item_id, conn=None):
         if not row:
             return None
         item = row_to_dict(row)
-        result = score_item(item)
+        classes = load_wallet_classes(conn)
+        result = score_item(item, classes=classes)
         conn.execute(
             "UPDATE nfts SET preservation_score=?, preservation_breakdown=?, updated_at=datetime('now') WHERE id=?",
             (result['preservation_score'], result['preservation_breakdown'], item_id)
@@ -220,12 +304,13 @@ def recompute_all(conn):
     """Recompute preservation scores for all items in DB."""
     from backend.services.database import rows_to_dicts
 
+    classes = load_wallet_classes(conn)
     rows = conn.execute("SELECT * FROM nfts").fetchall()
     items = rows_to_dicts(rows)
     updated = 0
 
     for item in items:
-        result = score_item(item)
+        result = score_item(item, classes=classes)
         conn.execute(
             "UPDATE nfts SET preservation_score=?, preservation_breakdown=?, updated_at=datetime('now') WHERE id=?",
             (result['preservation_score'], result['preservation_breakdown'], item['id'])

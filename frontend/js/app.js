@@ -143,10 +143,12 @@ function init() {
     setupEventListeners();
     renderProfile();
     startPriceTicker();
-    // Load configured vault addresses for custody display
-    fetch('/api/db/config/vaults').then(r => r.json()).then(vaults => {
-        window._configuredVaults = vaults;
-    }).catch(() => { window._configuredVaults = []; });
+    // Load hot/vault wallet classes for the Owner column tier badges.
+    // loadWalletClasses() populates both _walletClasses (the tiered view)
+    // and _configuredVaults (flat legacy list) so older call sites still work.
+    window._walletClasses = { hot: new Set(), vault: new Set() };
+    window._configuredVaults = [];
+    loadWalletClasses();
     // Collection is the root page. setMode() kicks off loadCollection(),
     // which chooses welcome / empty-state / table based on stats.total.
     setMode('collection');
@@ -957,24 +959,26 @@ async function renderProfile() {
         const ethWallets = wallets.filter(w => w.chain === 'ETH');
         const xtzWallets = wallets.filter(w => w.chain === 'XTZ');
 
-        // Also show .env wallets
-        elements.ethWalletsList.innerHTML = ethWallets.map(w => `
+        const walletRow = w => `
             <div class="wallet-item">
-                <span title="${w.address}">${w.address.slice(0, 8)}...${w.address.slice(-4)}</span>
+                <code class="wallet-addr" title="${w.address}">${w.address.slice(0, 8)}...${w.address.slice(-4)}</code>
+                <button class="wallet-copy-btn" onclick="copyWalletAddr(this, '${w.address}')" title="Copy full address">Copy</button>
                 ${w.label ? `<span style="opacity:0.5;font-size:0.7rem;margin-left:4px">${w.label}</span>` : ''}
-                ${w.is_vault ? '<span style="color:#4caf50;font-size:0.65rem;margin-left:4px">VAULT</span>' : ''}
-                <button onclick="removeDbWallet(${w.id})">×</button>
+                <button class="wallet-class-pill ${w.is_vault ? 'is-vault' : 'is-hot'}"
+                        onclick="toggleWalletClass(${w.id}, ${w.is_vault ? 0 : 1})"
+                        title="Click to ${w.is_vault ? 'mark as hot wallet' : 'mark as cold/vault'}">
+                    ${w.is_vault ? '&#x1F512; Vault' : '&#x1F525; Hot'}
+                </button>
+                <button onclick="removeDbWallet(${w.id})" title="Remove wallet">×</button>
             </div>
-        `).join('') || '<div style="opacity:0.4;font-size:0.75rem">No ETH wallets added</div>';
+        `;
 
-        elements.xtzWalletsList.innerHTML = xtzWallets.map(w => `
-            <div class="wallet-item">
-                <span title="${w.address}">${w.address.slice(0, 8)}...${w.address.slice(-4)}</span>
-                ${w.label ? `<span style="opacity:0.5;font-size:0.7rem;margin-left:4px">${w.label}</span>` : ''}
-                ${w.is_vault ? '<span style="color:#4caf50;font-size:0.65rem;margin-left:4px">VAULT</span>' : ''}
-                <button onclick="removeDbWallet(${w.id})">×</button>
-            </div>
-        `).join('') || '<div style="opacity:0.4;font-size:0.75rem">No XTZ wallets added</div>';
+        elements.ethWalletsList.innerHTML =
+            ethWallets.map(walletRow).join('') ||
+            '<div style="opacity:0.4;font-size:0.75rem">No ETH wallets added</div>';
+        elements.xtzWalletsList.innerHTML =
+            xtzWallets.map(walletRow).join('') ||
+            '<div style="opacity:0.4;font-size:0.75rem">No XTZ wallets added</div>';
 
         // Sync to local state for wallet tracker usage
         state.profile.ethWallets = ethWallets.map(w => w.address);
@@ -1017,6 +1021,93 @@ async function addXtzWallet() {
 async function removeDbWallet(walletId) {
     await fetch(`${API_BASE}/db/wallets/${walletId}`, { method: 'DELETE' });
     renderProfile();
+    loadWalletClasses();
+}
+
+// Copy the full wallet address to clipboard — the profile list shows an
+// abbreviated form to keep the layout tidy, but users often need the full
+// string to paste into Etherscan / TzKT / another tool.
+async function copyWalletAddr(btn, addr) {
+    try {
+        await navigator.clipboard.writeText(addr);
+        const prev = btn.textContent;
+        btn.textContent = 'Copied';
+        btn.classList.add('copied');
+        setTimeout(() => {
+            btn.textContent = prev;
+            btn.classList.remove('copied');
+        }, 1200);
+    } catch {
+        // Clipboard API can reject on non-HTTPS — fall back to a prompt.
+        window.prompt('Copy this address:', addr);
+    }
+}
+
+// Flip a wallet between hot and vault. Changes custody scoring for every
+// NFT acquired by or currently held in this wallet — we nudge the user to
+// recompute after the first toggle of a session.
+async function toggleWalletClass(walletId, newIsVault) {
+    try {
+        await fetch(`${API_BASE}/db/wallets/${walletId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ is_vault: !!newIsVault }),
+        });
+    } catch (err) {
+        console.warn('toggleWalletClass failed:', err);
+        return;
+    }
+    await renderProfile();
+    await loadWalletClasses();
+    showRecomputeHint();
+}
+
+// Pull fresh hot/vault classes after any wallet change, so the Owner
+// column in the open table view reflects the new classification without a
+// full page reload.
+async function loadWalletClasses() {
+    try {
+        const r = await fetch(`${API_BASE}/db/config/wallet-classes`);
+        if (!r.ok) return;
+        const classes = await r.json();
+        window._walletClasses = {
+            hot: new Set((classes.hot || []).map(a => a.toLowerCase())),
+            vault: new Set((classes.vault || []).map(a => a.toLowerCase())),
+        };
+        // Also keep legacy _configuredVaults populated for any older call sites.
+        window._configuredVaults = [...window._walletClasses.hot, ...window._walletClasses.vault];
+        // Re-render collection if it's visible so the Owner column updates live.
+        if (state.mode === 'collection' && elements.collectionTableBody) {
+            try { renderCollectionTable(); } catch {}
+        }
+    } catch {}
+}
+
+let _recomputeHintShown = false;
+function showRecomputeHint() {
+    if (_recomputeHintShown) return;
+    _recomputeHintShown = true;
+    const profileSection = document.querySelector('.profile-section') || document.querySelector('.sidebar') || document.body;
+    const hint = document.createElement('div');
+    hint.className = 'recompute-hint';
+    hint.innerHTML = `
+        <span>Wallet classification changed.</span>
+        <button id="btn-recompute-scores">Recompute scores</button>
+        <button class="dismiss" title="Dismiss">×</button>
+    `;
+    profileSection.appendChild(hint);
+    hint.querySelector('.dismiss').onclick = () => hint.remove();
+    hint.querySelector('#btn-recompute-scores').onclick = async () => {
+        hint.querySelector('#btn-recompute-scores').textContent = 'Recomputing…';
+        try {
+            await fetch(`${API_BASE}/db/recompute-scores`, { method: 'POST' });
+            hint.querySelector('#btn-recompute-scores').textContent = 'Done ✓';
+            if (state.mode === 'collection') { try { loadCollection(); } catch {} }
+            setTimeout(() => hint.remove(), 1500);
+        } catch {
+            hint.querySelector('#btn-recompute-scores').textContent = 'Failed';
+        }
+    };
 }
 
 // Status Display
@@ -1760,8 +1851,10 @@ function renderCollectionTable() {
         } else {
             backupIcon = '-'; backupClass = 'backup-none'; backupTitle = 'Not backed up';
         }
-        const isVault = item.owner_address && window._configuredVaults && window._configuredVaults.some(v => item.owner_address.toLowerCase().includes(v.toLowerCase()));
-        const vaultBadge = isVault ? '<span class="vault-badge" title="In vault">&#x25A0;</span>' : '';
+        const custody = classifyCustody(item);
+        // Keep the tiny inline badge on the Name cell for vault items only —
+        // hot/external are shown via the full Owner column cell.
+        const vaultBadge = custody.tier === 'vault' ? '<span class="vault-badge" title="In vault">&#x25A0;</span>' : '';
 
         return `
             <tr data-id="${item.id}">
@@ -1778,7 +1871,7 @@ function renderCollectionTable() {
                 <td class="col-date">${escapeHTML(item.acq_date ? item.acq_date.split('T')[0] : '')}</td>
                 <td class="col-price">${item.acq_price_crypto && item.acq_price_crypto !== 'N/A' ? escapeHTML(item.acq_price_crypto) : '<span class="na-text">-</span>'}</td>
                 <td class="col-price-usd">${item.acq_price_usd && item.acq_price_usd !== 'N/A' ? escapeHTML(String(item.acq_price_usd)) : '<span class="na-text">-</span>'}</td>
-                <td class="col-owner">${isVault ? '<span class="vault-badge">&#x25A0;</span> Vault' : (item.owner_address ? '<span class="owner-unknown">Unknown</span>' : '<span class="na-text">-</span>')}</td>
+                <td class="col-owner">${renderOwnerCell(item)}</td>
                 <td class="col-backup">${!item.backup_has_media && !item.backup_review_status ? `<a href="/tester.html#item-${item.id}" target="_blank" class="backup-badge ${backupClass}" title="${backupTitle} — click to open in tester" style="text-decoration:none;cursor:pointer">${backupIcon}</a>` : `<span class="backup-badge ${backupClass}" title="${backupTitle}">${backupIcon}</span>`}</td>
                 <td class="col-media">${item.backup_has_media ? item.backup_media_ext || 'Yes' : '-'}</td>
                 <td class="col-url">${renderUrlCell(item.token_uri, item, 'token_uri')}</td>
@@ -1819,6 +1912,57 @@ function classifyUrlType(url) {
     return { type: 'https', native: true };
 }
 
+// Classify custody — mirrors backend score_custody logic. Vault beats hot
+// beats external beats burned. Falls back to acquired_by_wallet when
+// owner_address isn't populated (XTZ paths don't always track current holder).
+// Returns { tier: 'vault'|'hot'|'external'|'burned'|'unknown', address, source }
+const BURN_ADDRS = new Set([
+    '0x0000000000000000000000000000000000000000',
+    '0x000000000000000000000000000000000000dead',
+]);
+function classifyCustody(item) {
+    const classes = window._walletClasses || { hot: new Set(), vault: new Set() };
+    const owner = (item.owner_address || '').trim();
+    const acquired = (item.acquired_by_wallet || '').trim();
+    const sourceField = owner || acquired;
+    const source = owner ? 'owner' : (acquired ? 'acquired' : null);
+    if (!sourceField) return { tier: 'unknown', address: null, source: null };
+
+    const addrs = sourceField.split(',').map(a => a.trim()).filter(Boolean);
+    // Burn detection first.
+    if (addrs.some(a => BURN_ADDRS.has(a.toLowerCase()))) {
+        return { tier: 'burned', address: addrs[0], source };
+    }
+    // Vault beats hot — scan all addresses and return the strongest match.
+    let hotMatch = null;
+    for (const a of addrs) {
+        const lower = a.toLowerCase();
+        if (classes.vault.has(lower)) {
+            return { tier: 'vault', address: a, source };
+        }
+        if (classes.hot.has(lower) && !hotMatch) {
+            hotMatch = a;
+        }
+    }
+    if (hotMatch) return { tier: 'hot', address: hotMatch, source };
+    return { tier: 'external', address: addrs[0], source };
+}
+
+// Render the Owner column cell for the collection table. Short, no copy
+// button (that lives in the detail panel). Tier-colored icon + label so
+// the column scans at a glance.
+function renderOwnerCell(item) {
+    const c = classifyCustody(item);
+    if (c.tier === 'unknown') return '<span class="na-text">-</span>';
+    const labels = {
+        vault:    '<span class="custody-badge custody-vault" title="In cold/vault wallet">&#x1F512; Vault</span>',
+        hot:      '<span class="custody-badge custody-hot" title="In hot wallet">&#x1F525; Hot</span>',
+        external: '<span class="custody-badge custody-external" title="Held externally">&#x25CB; External</span>',
+        burned:   '<span class="custody-badge custody-burned" title="Burned">&#x2620; Burned</span>',
+    };
+    return labels[c.tier] || '<span class="na-text">-</span>';
+}
+
 // Render the Artist column. Preference order: resolved name → shortened
 // creator address (e.g. tz1abc…xyz, muted with full address on hover) → blank.
 // The raw address is always saved in creator_address server-side, so even
@@ -1849,7 +1993,12 @@ function renderUrlCell(url, details, fieldName) {
     const isTezosStorage = url.startsWith('tezos-storage:');
     if (isDataUri) href = 'javascript:void(0)';
     else if (isTezosStorage && details && details.contract_address) {
-        href = `https://api.tzkt.io/v1/contracts/${details.contract_address}/bigmaps/token_metadata/keys/${details.token_id || ''}`;
+        // Point at the TzKT explorer UI, not the raw JSON API — matches the
+        // Backup Tester's rewrite so the same click-target works in both places.
+        const tid = details.token_id;
+        href = (tid !== undefined && tid !== null && tid !== '')
+            ? `https://tzkt.io/${details.contract_address}/tokens/${tid}/metadata`
+            : `https://tzkt.io/${details.contract_address}/storage`;
     }
     else if (url.startsWith('ipfs://')) href = 'https://ipfs.io/ipfs/' + url.slice(7);
     else if (url.startsWith('ar://')) href = 'https://arweave.net/' + url.slice(5);
@@ -2081,14 +2230,20 @@ function openDetailPanel(item) {
                     ${item.edition_number ? `<p><strong>Edition:</strong> ${escapeHTML(item.edition_number)}</p>` : ''}
                     ${item.contract_address ? `<p><strong>Contract:</strong> <code>${escapeHTML(item.contract_address)}</code></p>` : ''}
                     ${item.token_id ? `<p><strong>Token ID:</strong> ${escapeHTML(item.token_id)}</p>` : ''}
-                    ${item.owner_address ? `<p><strong>Owner:</strong> ${(() => {
-                        const vaults = window._configuredVaults || [];
-                        const addrs = item.owner_address.split(',');
-                        const matchedVault = vaults.find(v => addrs.some(a => a.toLowerCase() === v.toLowerCase())) || '';
-                        const addr = matchedVault || addrs[0];
+                    ${(item.owner_address || item.acquired_by_wallet) ? `<p><strong>Owner:</strong> ${(() => {
+                        const c = classifyCustody(item);
+                        const addr = c.address || item.owner_address || item.acquired_by_wallet || '';
                         const short = addr.length > 16 ? addr.slice(0, 8) + '...' + addr.slice(-6) : addr;
-                        const label = matchedVault ? '<span class="vault-badge">&#x25A0;</span> <span class="vault-label">In Vault</span> ' : '';
-                        return label + '<code>' + escapeHTML(short) + '</code> <button class="copy-btn" onclick="navigator.clipboard.writeText(\'' + escapeHTML(addr) + '\');this.textContent=\'Copied\';setTimeout(()=>this.textContent=\'Copy\',1000)" title="' + escapeHTML(addr) + '">Copy</button>';
+                        const tierBadges = {
+                            vault:    '<span class="custody-badge custody-vault">&#x1F512; Vault</span>',
+                            hot:      '<span class="custody-badge custody-hot">&#x1F525; Hot</span>',
+                            external: '<span class="custody-badge custody-external">&#x25CB; External</span>',
+                            burned:   '<span class="custody-badge custody-burned">&#x2620; Burned</span>',
+                            unknown:  '',
+                        };
+                        const badge = tierBadges[c.tier] || '';
+                        const src = c.source === 'acquired' ? ' <span class="owner-source" title="No current-ownership data — falling back to the wallet that received this token">(acquired by)</span>' : '';
+                        return badge + ' <code>' + escapeHTML(short) + '</code>' + src + ' <button class="copy-btn" onclick="navigator.clipboard.writeText(\'' + escapeHTML(addr) + '\');this.textContent=\'Copied\';setTimeout(()=>this.textContent=\'Copy\',1000)" title="' + escapeHTML(addr) + '">Copy</button>';
                     })()}</p>` : ''}
                     ${item.storage_method ? `<p><strong>Storage:</strong> ${escapeHTML(item.storage_method)}</p>` : ''}
                     ${item.link ? `<p><a href="${escapeHTML(item.link)}" target="_blank">External Link</a></p>` : ''}
@@ -2996,6 +3151,8 @@ document.addEventListener('DOMContentLoaded', init);
 // dynamically-rendered markup. Keep this list in sync with actual
 // function definitions — stale entries throw ReferenceError on load.
 window.removeDbWallet = removeDbWallet;
+window.toggleWalletClass = toggleWalletClass;
+window.copyWalletAddr = copyWalletAddr;
 window.openModal = openModal;
 window.toggleSelect = toggleSelect;
 window.toggleHide = toggleHide;

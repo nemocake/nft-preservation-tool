@@ -332,6 +332,88 @@ body {
     font-size: 0.8rem;
 }
 
+/* Full-address clipboard copy — sits right after the abbreviated address
+   so the user can paste into Etherscan/TzKT without digging for the full
+   string. Keeps the list compact; click gives the "Copied" confirmation. */
+.wallet-addr {
+    font-family: var(--font-family);
+    font-size: 0.72rem;
+    letter-spacing: 0.02em;
+}
+.wallet-copy-btn {
+    font-size: 0.6rem !important;
+    padding: 1px 5px !important;
+    margin-left: 4px !important;
+    border: 1px solid var(--accent-blue) !important;
+    color: var(--accent-blue) !important;
+    background: transparent !important;
+    cursor: pointer;
+    font-family: var(--font-family);
+    line-height: 1.4;
+}
+.wallet-copy-btn:hover {
+    background: var(--bg-primary) !important;
+    filter: brightness(1.3);
+}
+.wallet-copy-btn.copied {
+    color: #4caf50 !important;
+    border-color: #4caf50 !important;
+}
+
+/* Hot/Vault classification pill — click flips it. */
+.wallet-class-pill {
+    margin-left: auto;
+    margin-right: 4px;
+    padding: 1px 6px !important;
+    font-size: 0.65rem !important;
+    font-family: var(--font-family);
+    border: 1px solid currentColor !important;
+    cursor: pointer;
+    background: transparent !important;
+    letter-spacing: 0.02em;
+    line-height: 1.4;
+}
+.wallet-class-pill.is-hot {
+    color: var(--accent-orange) !important;
+}
+.wallet-class-pill.is-vault {
+    color: #4caf50 !important;
+}
+.wallet-class-pill:hover {
+    background: var(--bg-primary) !important;
+    filter: brightness(1.3);
+}
+
+/* Inline nudge shown after a classification flip — reminds the user that
+   preservation scores reflect the previous classes until recomputed. */
+.recompute-hint {
+    margin-top: 0.5rem;
+    padding: 0.5rem;
+    border: 1px solid var(--accent-orange);
+    background: rgba(255, 76, 0, 0.08);
+    font-size: 0.72rem;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+.recompute-hint button {
+    background: var(--accent-orange);
+    color: #000;
+    border: none;
+    padding: 2px 8px;
+    font-family: var(--font-family);
+    font-size: 0.7rem;
+    cursor: pointer;
+}
+.recompute-hint button.dismiss {
+    background: transparent;
+    color: var(--accent-orange);
+    margin-left: auto;
+    padding: 0 4px;
+    font-size: 0.9rem;
+}
+
 .wallet-add {
     display: flex;
     gap: 0.25rem;
@@ -1805,6 +1887,28 @@ body {
     color: var(--accent-orange);
     font-weight: bold;
     font-size: 0.8rem;
+}
+
+/* Custody tier badges (Owner column + detail panel). Same visual language
+   as chain/storage badges — small, uppercase-feeling, colored by tier. */
+.custody-badge {
+    display: inline-block;
+    padding: 1px 5px;
+    font-size: 0.68rem;
+    line-height: 1.4;
+    border: 1px solid currentColor;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+.custody-vault    { color: #4caf50; }
+.custody-hot      { color: var(--accent-orange); }
+.custody-external { color: var(--text-secondary, #888); }
+.custody-burned   { color: #b0413e; }
+
+.owner-source {
+    font-size: 0.7rem;
+    opacity: 0.55;
+    margin-left: 0.25rem;
 }
 
 .col-owner {

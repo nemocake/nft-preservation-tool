@@ -252,60 +252,132 @@ def init_backup_folders(conn=None, on_progress=None, verbose=True):
         if verbose:
             print(f"Initializing backup folders for {total} items...")
 
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        from backend.services.fetch.token_uri import resolve_token_uri_to_metadata
+
+        def _build_skeleton(item):
+            """DB-column skeleton used only when every on-chain path failed."""
+            token_uri_val = item.get('token_uri') or ''
+            skel = {
+                'token_uri': token_uri_val,
+                'contract_address': item.get('contract_address', ''),
+                'token_id': item.get('token_id', ''),
+                'chain': item.get('chain', ''),
+            }
+            for key, db_key in [
+                ('name', 'metadata_name'), ('name', 'name'),
+                ('description', 'metadata_description'), ('description', 'description'),
+                ('image', 'metadata_image'),
+                ('animation_url', 'metadata_animation_url'),
+                ('external_url', 'metadata_external_url'),
+            ]:
+                if key not in skel or not skel.get(key):
+                    val = item.get(db_key)
+                    if val:
+                        skel[key] = val
+            if item.get('metadata_attributes'):
+                try:
+                    skel['attributes'] = json.loads(item['metadata_attributes'])
+                except (json.JSONDecodeError, TypeError):
+                    pass
+            return skel
+
+        # Three-phase layout: stamp pre-existing sidecars first (fast), then
+        # parallel-fetch the real on-chain JSON for the rest (network-bound),
+        # then serial-write + DB-update (fast). Keeping writes serial means
+        # we don't need per-thread sqlite connections or cross-thread file
+        # lock coordination.
+
         created = 0
         skipped = 0
-        for idx, item in enumerate(items, 1):
+        fetched = 0   # successful on-chain fetches (subset of created)
+        skel_fallbacks = 0  # items written as skeleton after fetch failure
+
+        to_fetch = []  # (item, folder_name, folder_path, uri_path)
+        for item in items:
             folder_name = make_folder_name(item)
             folder_path = os.path.join(DOWNLOAD_DIR, folder_name)
             uri_path = os.path.join(folder_path, 'token_uri.json')
-
             if os.path.exists(uri_path):
                 skipped += 1
+                # Still stamp backup_folder/backup_path on the DB row so
+                # queries can locate the existing sidecar.
+                conn.execute(
+                    "UPDATE nfts SET backup_folder=?, backup_path=?, updated_at=datetime('now') WHERE id=?",
+                    (folder_name, folder_path, item['id'])
+                )
             else:
-                os.makedirs(folder_path, exist_ok=True)
-                uri_data = {
-                    'token_uri': item['token_uri'],
-                    'contract_address': item.get('contract_address', ''),
-                    'token_id': item.get('token_id', ''),
-                    'chain': item.get('chain', ''),
-                }
-                # Only include fields that have actual values
-                for key, db_key in [
-                    ('name', 'metadata_name'), ('name', 'name'),
-                    ('description', 'metadata_description'), ('description', 'description'),
-                    ('image', 'metadata_image'),
-                    ('animation_url', 'metadata_animation_url'),
-                    ('external_url', 'metadata_external_url'),
-                ]:
-                    if key not in uri_data or not uri_data.get(key):
-                        val = item.get(db_key)
-                        if val:
-                            uri_data[key] = val
-                if item.get('metadata_attributes'):
-                    try:
-                        uri_data['attributes'] = json.loads(item['metadata_attributes'])
-                    except (json.JSONDecodeError, TypeError):
-                        pass
-                with open(uri_path, 'w', encoding='utf-8') as f:
-                    json.dump(uri_data, f, indent=2)
-                created += 1
+                to_fetch.append((item, folder_name, folder_path, uri_path))
 
-            # Single shared connection — write through on every item so the
-            # state is visible to concurrent readers (Collection view, etc.).
+        # Parallel on-chain resolution — 3 workers is the same concurrency as
+        # _enrich_eth_prices and keeps us comfortably under IPFS gateway /
+        # Alchemy / TzKT rate limits. Each fetch honors its scheme's native
+        # retry/fallback chain (five IPFS gateways, etc.).
+        fetch_total = len(to_fetch)
+        if on_progress:
+            on_progress(skipped, total,
+                        f'Initializing backup folders ({skipped}/{total}, fetching on-chain metadata...)')
+
+        results = {}  # item id → (metadata_dict_or_none)
+        if to_fetch:
+            def _resolve(entry):
+                item, *_ = entry
+                token_uri_val = item.get('token_uri') or ''
+                try:
+                    return item['id'], resolve_token_uri_to_metadata(token_uri_val)
+                except Exception:
+                    return item['id'], None
+
+            completed_fetches = 0
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                futures = {pool.submit(_resolve, entry): entry for entry in to_fetch}
+                for fut in as_completed(futures):
+                    item_id, metadata = fut.result()
+                    results[item_id] = metadata
+                    completed_fetches += 1
+                    if on_progress and (completed_fetches % 5 == 0 or completed_fetches == fetch_total):
+                        on_progress(
+                            skipped + completed_fetches, total,
+                            f'Fetching on-chain metadata ({completed_fetches}/{fetch_total})'
+                        )
+
+        # Serial write phase — order doesn't matter here, but keeping the
+        # loop sequential lets us share the single DB connection safely.
+        for entry in to_fetch:
+            item, folder_name, folder_path, uri_path = entry
+            metadata = results.get(item['id'])
+            if metadata is None:
+                metadata = _build_skeleton(item)
+                skel_fallbacks += 1
+            else:
+                fetched += 1
+
+            os.makedirs(folder_path, exist_ok=True)
+            with open(uri_path, 'w', encoding='utf-8') as f:
+                json.dump(metadata, f, indent=2, ensure_ascii=False)
+            created += 1
+
             conn.execute(
                 "UPDATE nfts SET backup_folder=?, backup_path=?, updated_at=datetime('now') WHERE id=?",
                 (folder_name, folder_path, item['id'])
             )
 
-            if on_progress and (idx % 10 == 0 or idx == total):
-                on_progress(idx, total, f'Initializing backup folders ({idx}/{total})')
+        if on_progress:
+            on_progress(total, total,
+                        f'Initialized {created} new, {skipped} existing '
+                        f'({fetched} on-chain, {skel_fallbacks} fallback)')
 
         conn.commit()
 
         if verbose:
-            print(f"  Created: {created}")
+            print(f"  Created: {created} ({fetched} on-chain, {skel_fallbacks} skeleton fallback)")
             print(f"  Skipped: {skipped} (already exist)")
-        return {'created': created, 'skipped': skipped}
+        return {
+            'created': created,
+            'skipped': skipped,
+            'fetched': fetched,
+            'skeleton_fallbacks': skel_fallbacks,
+        }
     finally:
         if own_conn:
             conn.close()

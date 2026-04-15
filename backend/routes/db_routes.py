@@ -262,7 +262,12 @@ def get_artists():
 
 @db_bp.route('/config/vaults')
 def get_configured_vaults():
-    """Return all wallet/vault addresses (from DB + .env)."""
+    """Return all wallet/vault addresses (from DB + .env).
+
+    Legacy shape — flat list of every configured address. Retained for
+    back-compat with any caller that doesn't care about hot/vault split.
+    Prefer /config/wallet-classes for custody-aware UI.
+    """
     from backend.config import MAIN_VAULTS
     conn = get_db()
     try:
@@ -275,6 +280,22 @@ def get_configured_vaults():
     for w in db_wallets:
         all_addrs.add(w['address'])
     return jsonify(list(all_addrs))
+
+
+@db_bp.route('/config/wallet-classes')
+def get_wallet_classes():
+    """Return {hot: [...], vault: [...]} lowercase-normalized.
+
+    Source of truth for the frontend Owner column's tier badges (Vault / Hot /
+    External / —) and the wallet-profile toggle pill. Merges env-seed
+    (WALLET_* = hot, VAULT_* = vault) with DB `wallets.is_vault` — DB flag wins.
+    """
+    from backend.services.preservation_v2 import load_wallet_classes
+    classes = load_wallet_classes()
+    return jsonify({
+        'hot': sorted(classes['hot']),
+        'vault': sorted(classes['vault']),
+    })
 
 
 @db_bp.route('/wallets')
@@ -328,6 +349,36 @@ def remove_wallet(wallet_id):
     return jsonify({'ok': True})
 
 
+@db_bp.route('/wallets/<int:wallet_id>', methods=['PUT', 'PATCH'])
+def update_wallet(wallet_id):
+    """Update wallet fields. Accepts partial {is_vault, label} body.
+
+    Flipping is_vault changes custody scoring for every NFT acquired by or
+    currently held in this wallet. The caller (UI) should prompt the user
+    to recompute-scores after a classification change — this endpoint does
+    not run that recompute itself (could be slow on large collections).
+    """
+    data = request.get_json(silent=True) or {}
+    fields = []
+    params = []
+    if 'is_vault' in data:
+        fields.append("is_vault = ?")
+        params.append(1 if data.get('is_vault') else 0)
+    if 'label' in data:
+        fields.append("label = ?")
+        params.append((data.get('label') or '').strip())
+    if not fields:
+        return jsonify({'ok': True, 'changed': False})
+    params.append(wallet_id)
+    conn = get_db()
+    try:
+        conn.execute(f"UPDATE wallets SET {', '.join(fields)} WHERE id = ?", params)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({'ok': True, 'changed': True})
+
+
 @db_bp.route('/wallets/scan', methods=['POST'])
 def scan_wallets():
     """Scan all wallets (DB + .env) and import NFTs.
@@ -335,12 +386,31 @@ def scan_wallets():
     Accepts an optional JSON body { api_key: "..." } so the UI's
     Alchemy key (stored in browser localStorage) can be threaded through
     to the backend scan. Falls back to the ALCHEMY_API_KEY env var.
+
+    Belt-and-braces persistence: if the caller supplies a key and `.env`
+    doesn't already have one, we write it through to `.env` so the next
+    scan / backfill run has it even if the browser's localStorage is
+    cleared. Users reported scans completing with zero ETH results
+    because they'd pasted a key in the sidebar without triggering the
+    input's blur handler — so the scan ran with the key in-memory but
+    nothing ever hit disk. Persisting inside the scan POST closes that
+    gap without requiring correct input focus etiquette.
     """
     import threading
     from backend.services.wallet_scan import scan_all_wallets_with_db
+    from backend.services.config_writer import upsert_env_var, read_env_var
 
     body = request.get_json(silent=True) or {}
     api_key = (body.get('api_key') or '').strip() or None
+
+    if api_key:
+        try:
+            existing = read_env_var('ALCHEMY_API_KEY') or ''
+            if existing != api_key:
+                upsert_env_var('ALCHEMY_API_KEY', api_key)
+        except OSError:
+            # Non-fatal — scan can still run with the in-memory key.
+            pass
 
     def _run():
         scan_all_wallets_with_db(alchemy_key=api_key)

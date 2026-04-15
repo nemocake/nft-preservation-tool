@@ -69,6 +69,87 @@ def cmd_recompute():
     print(f"  Updated: {updated} items")
 
 
+def cmd_refresh_token_uris(limit=None, force=False):
+    """Re-resolve every token_uri.json sidecar from its on-chain source.
+
+    Covers every URI scheme the shared resolver understands — tezos-storage,
+    data:, ipfs://, ar://, http(s). Idempotent: skeletons get replaced, real
+    on-chain blobs are left alone unless `--force` is passed. Parallelized
+    with 3 workers, same shape as init_backup_folders' resolve phase.
+    """
+    import json as _json
+    import os as _os
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from backend.services.fetch.token_uri import resolve_token_uri_to_metadata
+
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT id, token_uri, backup_path, name, chain
+           FROM nfts
+           WHERE token_uri IS NOT NULL AND token_uri != ''
+             AND backup_path IS NOT NULL AND backup_path != ''"""
+    ).fetchall()
+    conn.close()
+
+    if limit:
+        rows = rows[:limit]
+    total = len(rows)
+    print(f"Refreshing {total} sidecars (force={force})...")
+
+    # Phase 1: split into skeleton-or-missing vs already-on-chain.
+    skeleton_keys = {'token_uri', 'chain'}  # only the DB-synthesized sidecars carry both
+
+    def _is_skeleton(path):
+        if not _os.path.isfile(path):
+            return True  # missing — treat as skeleton, resolver will create it
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                existing = _json.load(f)
+        except (OSError, _json.JSONDecodeError):
+            return True
+        return isinstance(existing, dict) and skeleton_keys.issubset(existing.keys())
+
+    to_work = []
+    skipped = 0
+    for row in rows:
+        path = _os.path.join(row['backup_path'], 'token_uri.json')
+        if not force and not _is_skeleton(path):
+            skipped += 1
+            continue
+        to_work.append((row, path))
+
+    work_total = len(to_work)
+    print(f"  {skipped} already on-chain, {work_total} to resolve")
+
+    refreshed = 0
+    failed = 0
+    completed = 0
+
+    def _resolve(entry):
+        row, path = entry
+        try:
+            return row, path, resolve_token_uri_to_metadata(row['token_uri'])
+        except Exception:
+            return row, path, None
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {pool.submit(_resolve, e): e for e in to_work}
+        for fut in as_completed(futures):
+            row, path, metadata = fut.result()
+            completed += 1
+            if metadata is None:
+                failed += 1
+                print(f"  [{completed}/{work_total}] FAILED {(row['name'] or '')[:50]}")
+                continue
+            _os.makedirs(_os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as f:
+                _json.dump(metadata, f, indent=2, ensure_ascii=False)
+            refreshed += 1
+            print(f"  [{completed}/{work_total}] {(row['name'] or '')[:50]} [{row['chain']}]")
+
+    print(f"Done. Refreshed: {refreshed}, Skipped (already on-chain): {skipped}, Failed: {failed}")
+
+
 def cmd_stats():
     conn = get_db()
     total = conn.execute("SELECT COUNT(*) FROM nfts").fetchone()[0]
@@ -268,6 +349,20 @@ def main():
     elif cmd == 'init-backups':
         from backend.services.backup_download import init_backup_folders
         init_backup_folders()
+    elif cmd == 'refresh-token-uris':
+        # Resolve every existing tezos-storage:// sidecar from the contract's
+        # token_metadata big-map and overwrite the local token_uri.json with
+        # the full on-chain blob. Idempotent — safe to re-run. Use when
+        # older sidecars were written as DB-column skeletons before the
+        # tezos-storage resolver landed.
+        limit = None
+        force = False
+        for i, arg in enumerate(sys.argv[2:], 2):
+            if arg == '--limit' and i + 1 < len(sys.argv):
+                limit = int(sys.argv[i + 1])
+            if arg == '--force':
+                force = True
+        cmd_refresh_token_uris(limit=limit, force=force)
     elif cmd == 'scan-backups':
         cmd_scan_backups()
     elif cmd == 'recompute-scores':
