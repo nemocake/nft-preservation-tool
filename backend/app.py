@@ -2,11 +2,11 @@
 NFT Preservation Tool - Flask Backend
 Serves API endpoints and static frontend files
 """
-from flask import Flask, Response, request, send_from_directory, jsonify
-from flask_cors import CORS
+from flask import Flask, Response, abort, request, send_from_directory, jsonify
 import mimetypes
 import os
 import re
+from urllib.parse import urlparse
 
 # Fix Windows MIME type mapping for JS files
 mimetypes.add_type('application/javascript', '.js')
@@ -14,7 +14,77 @@ mimetypes.add_type('text/css', '.css')
 
 # Create Flask app
 app = Flask(__name__, static_folder='../frontend')
-CORS(app)  # Enable CORS for local development
+
+# ---------------------------------------------------------------------------
+# Cross-origin hardening
+#
+# Why we do NOT enable flask-cors: this app serves its own frontend
+# (index.html, app.js, styles.css) from the same Flask process that hosts
+# the API. Every legitimate request is same-origin, so CORS response
+# headers would only exist to allow *external* origins to read our
+# responses. That's a release-blocker here because /api/db/config/alchemy-key
+# writes to .env, /api/db/wallets/scan triggers background jobs + persists
+# keys, /api/db/collection/<id>/open-folder launches the OS file manager,
+# and the tester patch endpoints mutate local files. Leaving the default
+# same-origin policy in place means a malicious tab in the user's browser
+# can *fire* a cross-origin POST but cannot read the response — which kills
+# data-exfil. To also kill CSRF-style "fire and forget" state changes
+# (simple form-encoded POSTs bypass CORS preflight), we gate every write
+# verb on Origin/Referer below.
+# ---------------------------------------------------------------------------
+
+def _allowed_origins():
+    """Compute the set of trusted origins once per process start.
+
+    We honor the PORT env var because users who have :5000 taken can move
+    the server to any other port in .env. Both `localhost` and `127.0.0.1`
+    are accepted since browsers treat them as distinct origins.
+    """
+    port = int(os.environ.get('PORT', 5000) or 5000)
+    return {
+        f'http://localhost:{port}',
+        f'http://127.0.0.1:{port}',
+    }
+
+
+_ALLOWED_ORIGINS = _allowed_origins()
+
+
+def _origin_is_trusted(url: str) -> bool:
+    if not url:
+        return False
+    try:
+        p = urlparse(url)
+        if not p.scheme or not p.netloc:
+            return False
+        return f'{p.scheme}://{p.netloc}' in _ALLOWED_ORIGINS
+    except Exception:
+        return False
+
+
+@app.before_request
+def _enforce_same_origin_on_writes():
+    """Reject state-changing requests that didn't originate from our own UI.
+
+    GET/HEAD/OPTIONS bypass the check — reads are already protected by the
+    browser's same-origin policy (no CORS headers = no cross-origin read).
+    POST/PUT/PATCH/DELETE must carry an Origin or Referer header pointing
+    at localhost:PORT / 127.0.0.1:PORT. A missing OR untrusted header is
+    treated as a cross-origin attempt and refused.
+    """
+    if request.method in ('GET', 'HEAD', 'OPTIONS'):
+        return
+    origin = request.headers.get('Origin') or ''
+    referer = request.headers.get('Referer') or ''
+    if _origin_is_trusted(origin) or _origin_is_trusted(referer):
+        return
+    # Log once — helps diagnose a legitimate integration that forgot to
+    # set Origin, without flooding for a real CSRF probe.
+    app.logger.warning(
+        "Blocked cross-origin %s %s (origin=%r referer=%r)",
+        request.method, request.path, origin[:80], referer[:80],
+    )
+    abort(403)
 
 # Initialize database
 from backend.services.database import init_db

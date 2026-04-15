@@ -1875,6 +1875,7 @@ def patch_fetch_missing(item_id):
     from urllib.parse import urlparse
     from backend.services.fetch.http import stream_download
     from backend.services.backup_download import resolve_ipfs_cid
+    from backend.services.path_safety import safe_join, UnsafePathError
     from backend.config import IPFS_GATEWAYS
     import shutil
 
@@ -1943,7 +1944,18 @@ def patch_fetch_missing(item_id):
             results.append({'path': path, 'ok': False, 'error': 'Cannot resolve URL'})
             continue
 
-        local_path = os.path.join(bp, clean.replace('/', os.sep))
+        # Containment check — `clean` is user-supplied (part of the request
+        # body) and could carry `..` segments or absolute paths. Without
+        # this guard, the handler is an arbitrary-file-write primitive:
+        # attacker picks the URL (cdn type) AND the write destination,
+        # stream_download happily persists it wherever the Flask process
+        # can reach. safe_join rejects traversal + absolute paths and
+        # realpath-verifies the result stays under the backup folder.
+        try:
+            local_path = safe_join(bp, clean)
+        except UnsafePathError as e:
+            results.append({'path': path, 'ok': False, 'error': f'Rejected unsafe path: {e}'})
+            continue
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
 
         ok = False
