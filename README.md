@@ -8,10 +8,11 @@ A local-first tool for archiving your NFT collection. Scan your Ethereum and Tez
 
 **What it does:** pulls your NFTs from Ethereum + Tezos, downloads the actual artwork to your disk, rewrites generative HTML pieces to play offline, and scores how preservation-safe each one is. No cloud. No accounts. Read-only — never asks for your seed phrase or signatures.
 
-**Get started in 3 commands** (need Python 3.10+ and a free [Alchemy API key](https://www.alchemy.com/)):
+**Get started** (need Python 3.10+ and a free [Alchemy API key](https://www.alchemy.com/)):
 
 ```bash
 git clone https://github.com/nemocake/nft-preservation-tool.git && cd nft-preservation-tool
+python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 python manage.py setup && python manage.py serve
 ```
