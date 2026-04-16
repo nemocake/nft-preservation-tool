@@ -4,6 +4,22 @@ A local-first tool for archiving your NFT collection. Scan your Ethereum and Tez
 
 ![NFT Preservation Tool dashboard](docs/dashboard.png)
 
+## TL;DR
+
+**What it does:** pulls your NFTs from Ethereum + Tezos, downloads the actual artwork to your disk, rewrites generative HTML pieces to play offline, and scores how preservation-safe each one is. No cloud. No accounts. Read-only — never asks for your seed phrase or signatures.
+
+**Get started in 3 commands** (need Python 3.10+ and a free [Alchemy API key](https://www.alchemy.com/)):
+
+```bash
+git clone https://github.com/nemocake/nft-preservation-tool.git && cd nft-preservation-tool
+pip install -r requirements.txt
+python manage.py setup && python manage.py serve
+```
+
+`setup` will prompt for your Alchemy key + wallet addresses, then scan. `serve` opens the dashboard at <http://localhost:5000>. Next time, just double-click `start.bat` (Windows) or `start.command` (macOS/Linux) — no terminal needed.
+
+The rest of this README is a deeper tour: full pipeline, scoring algorithm, configuration, troubleshooting.
+
 ## Who this is for
 
 Collectors of on-chain art who want a real offline archive, not a marketplace view. If you own generative HTML pieces on fxhash, Art Blocks, Bright Moments, or onchfs — or you just want to know which of your NFTs are actually safe if the hosting service goes dark — this tool maps the risk and helps you fix it. ETH (ERC-721 + ERC-1155) and XTZ (FA2) today.
