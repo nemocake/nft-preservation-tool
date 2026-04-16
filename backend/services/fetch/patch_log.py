@@ -117,4 +117,14 @@ def record_patch(backup_path: str, file_rel: str, kind: str,
 
     diff_text = _unified_diff(before, after, file_rel)
     _append_markdown_section(backup_path, kind, description, file_rel, diff_text)
+
+    # Re-point any ipfs_manifest.json entries for files we just touched
+    # at the new .bak — that's now the byte-pristine copy collectors
+    # should re-pin for CID verification. Non-fatal if no manifest exists.
+    try:
+        from backend.services.fetch.manifest import refresh_pristine_paths
+        refresh_pristine_paths(backup_path)
+    except Exception:
+        pass
+
     return True

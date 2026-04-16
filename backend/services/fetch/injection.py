@@ -620,10 +620,18 @@ def download_hash_fragment_assets(backup_path, animation_url, on_progress=None):
                 log(f"  Asset {asset_cid}/{filename} already exists")
                 result['downloaded'] += 1
                 result['actions'].append(f"Asset {filename} already present")
+                # Back-fill the manifest on old runs that landed before
+                # the manifest helper existed.
+                from backend.services.fetch.manifest import record_source
+                rel = f"{asset_cid}/{filename}"
+                record_source(backup_path, rel, f"ipfs://{asset_cid}/{filename}",
+                              'hash_fragment_asset',
+                              source_cid=asset_cid, original_name=filename)
                 _rewrite_gateway(html_path, html, original_gateway,
                                  origin_ipfs, log, backup_path=backup_path)
                 return result
 
+            from backend.services.fetch.manifest import record_source
             for gw in IPFS_GATEWAYS:
                 url = f"{gw}{asset_cid}/{filename}"
                 written = stream_download(url, dest, timeout=60,
@@ -632,8 +640,12 @@ def download_hash_fragment_assets(backup_path, animation_url, on_progress=None):
                     log(f"  Downloaded {asset_cid}/{filename}: {format_size(written)}")
                     result['downloaded'] += 1
                     result['actions'].append(f"Downloaded {filename} from IPFS")
+                    rel = f"{asset_cid}/{filename}"
+                    record_source(backup_path, rel, f"ipfs://{asset_cid}/{filename}",
+                                  'hash_fragment_asset',
+                                  source_cid=asset_cid, original_name=filename)
                     _rewrite_gateway(html_path, html, original_gateway,
-                                     origin_ipfs, log)
+                                     origin_ipfs, log, backup_path=backup_path)
                     return result
                 if written == -1:
                     continue  # 404, try next gateway

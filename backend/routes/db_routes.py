@@ -1232,6 +1232,39 @@ def get_tester_backup_note(item_id):
     return jsonify({'exists': True, 'content': content, 'path': note_path})
 
 
+@db_bp.route('/tester/ipfs-manifest/<int:item_id>')
+def get_tester_ipfs_manifest(item_id):
+    """Return the ipfs_manifest.json for a backup folder.
+
+    The manifest lists each file the preservation tool saved into the
+    backup, along with its source URL and CID (when it came from IPFS).
+    Collectors use it to verify that their local bytes still match the
+    on-chain CID by running `ipfs add --only-hash --cid-version=0
+    <pristine_path>`. Returns {exists: false} when no downloads have
+    been recorded yet.
+    """
+    from backend.services.fetch.manifest import MANIFEST_FILENAME
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT backup_path FROM nfts WHERE id = ?", (item_id,)).fetchone()
+    finally:
+        conn.close()
+    if not row or not row['backup_path']:
+        return jsonify({'exists': False, 'manifest': None, 'path': None})
+
+    manifest_path = os.path.join(row['backup_path'], MANIFEST_FILENAME)
+    if not os.path.isfile(manifest_path):
+        return jsonify({'exists': False, 'manifest': None, 'path': manifest_path})
+
+    try:
+        with open(manifest_path, 'r', encoding='utf-8') as f:
+            manifest = json.load(f)
+    except (OSError, ValueError) as e:
+        return jsonify({'error': f'Could not read manifest: {e}'}), 500
+
+    return jsonify({'exists': True, 'manifest': manifest, 'path': manifest_path})
+
+
 @db_bp.route('/tester/folder/<int:item_id>')
 def get_tester_folder(item_id):
     """List the contents of a backup folder with file sizes."""
@@ -1991,6 +2024,7 @@ def patch_fetch_missing(item_id):
             continue
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
 
+        from backend.services.fetch.manifest import record_source
         ok = False
         nbytes = 0
         used_url = ''
@@ -2001,6 +2035,16 @@ def patch_fetch_missing(item_id):
                 nbytes = nb
                 used_url = try_url
                 break
+
+        if ok:
+            # IPFS paths route through gateway URLs — record the ipfs://
+            # form as the source so the manifest extracts the CID cleanly.
+            if ipfs_cid and ref_type == 'relative':
+                cid_base = ipfs_cid.split('?')[0].rstrip('/')
+                source_url = f"ipfs://{cid_base}/{clean}"
+            else:
+                source_url = used_url
+            record_source(bp, clean, source_url, 'patch_fetch_asset')
 
         results.append({
             'path': path,

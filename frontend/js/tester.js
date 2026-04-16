@@ -774,31 +774,172 @@ async function renderPatches(item) {
         return;
     }
     area.innerHTML = '<div class="patches-empty">Loading...</div>';
-    try {
-        const resp = await fetch(`${API}/tester/backup-note/${item.id}?_=${Date.now()}`);
-        if (!resp.ok) throw new Error(`${resp.status}`);
-        const data = await resp.json();
-        if (!data.exists || !data.content) {
-            area.innerHTML = '<div class="patches-empty">No patches applied to this backup.</div>';
-            if (badge) badge.style.display = 'none';
-            return;
-        }
-        renderPatchesMarkdown(area, data.content);
-        // Badge count is the number of ## sections (preamble has no ##).
-        const count = (data.content.match(/^## /gm) || []).length;
-        if (badge) {
-            if (count > 0) {
-                badge.textContent = count;
-                badge.style.display = '';
-            } else {
-                badge.style.display = 'none';
-            }
-        }
-    } catch (err) {
-        console.error('Failed to load patch log:', err);
-        area.innerHTML = '<div class="patches-empty">Error loading patch log.</div>';
-        if (badge) badge.style.display = 'none';
+
+    // Fetch both the patch log (BACKUP_NOTE.md) and the re-pin manifest
+    // in parallel. Either can be missing without blocking the other from
+    // rendering — patches are only written when we mutate files, while
+    // the manifest exists whenever we've downloaded anything.
+    const [noteResp, manifestResp] = await Promise.allSettled([
+        fetch(`${API}/tester/backup-note/${item.id}?_=${Date.now()}`),
+        fetch(`${API}/tester/ipfs-manifest/${item.id}?_=${Date.now()}`),
+    ]);
+
+    const note = noteResp.status === 'fulfilled' && noteResp.value.ok
+        ? await noteResp.value.json().catch(() => null)
+        : null;
+    const manifest = manifestResp.status === 'fulfilled' && manifestResp.value.ok
+        ? await manifestResp.value.json().catch(() => null)
+        : null;
+
+    area.innerHTML = '';
+
+    // Section 1: patches (diff log). Empty state if nothing has been patched.
+    const patchesSection = document.createElement('div');
+    patchesSection.className = 'patches-section';
+    const patchesHeader = document.createElement('h3');
+    patchesHeader.className = 'patches-section-header';
+    patchesHeader.textContent = 'Patches applied';
+    patchesSection.appendChild(patchesHeader);
+
+    if (note && note.exists && note.content) {
+        renderPatchesMarkdown(patchesSection, note.content);
+    } else {
+        const empty = document.createElement('div');
+        empty.className = 'patches-empty';
+        empty.textContent = 'No patches applied to this backup.';
+        patchesSection.appendChild(empty);
     }
+    area.appendChild(patchesSection);
+
+    // Section 2: re-pin manifest. Verifies that downloaded files still
+    // match their on-chain CIDs, and explains the folder-CID limitation.
+    const repinSection = document.createElement('div');
+    repinSection.className = 'patches-section';
+    const repinHeader = document.createElement('h3');
+    repinHeader.className = 'patches-section-header';
+    repinHeader.textContent = 'Re-pin manifest';
+    repinSection.appendChild(repinHeader);
+    renderRepinManifest(repinSection, manifest && manifest.exists ? manifest.manifest : null);
+    area.appendChild(repinSection);
+
+    // Badge counts patches (## sections), not manifest entries.
+    const count = note && note.exists && note.content
+        ? (note.content.match(/^## /gm) || []).length
+        : 0;
+    if (badge) {
+        if (count > 0) { badge.textContent = count; badge.style.display = ''; }
+        else { badge.style.display = 'none'; }
+    }
+}
+
+function renderRepinManifest(container, manifest) {
+    if (!manifest || !manifest.files || manifest.files.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'patches-empty';
+        empty.textContent = 'No downloaded files recorded yet.';
+        container.appendChild(empty);
+        return;
+    }
+
+    // Short accessible explanation — mirrors the README section and the
+    // MANIFEST_NOTE written to disk. Folder-style limitation called out
+    // up front so collectors don't mis-read "pinnable" as "this folder
+    // reproduces the on-chain directory CID."
+    const explain = document.createElement('div');
+    explain.className = 'repin-explain';
+    explain.innerHTML =
+        '<strong>What this tab verifies:</strong> each file below was downloaded from the ' +
+        'source listed. Files with a green ✓ badge came from IPFS — you can re-pin the ' +
+        'pristine copy locally (<code>ipfs add --only-hash --cid-version=0 &lt;path&gt;</code>) ' +
+        'and the resulting CID will match.' +
+        '<br><br>' +
+        '<strong>About folder-style pieces:</strong> some NFTs are deployed to IPFS as a ' +
+        'folder of files rather than a single file. Each file inside still reproduces its ' +
+        'own CID, but reproducing the wrapper folder\'s CID requires identical filenames ' +
+        'and no extras — and this tool adds <code>token_uri.json</code>, ' +
+        '<code>BACKUP_NOTE.md</code>, and <code>ipfs_manifest.json</code> as sidecars, plus ' +
+        'may rename the main artwork. A future version may add an optional pristine-folder ' +
+        'mirror to make folder-level re-pinning a one-step operation.';
+    container.appendChild(explain);
+
+    const list = document.createElement('div');
+    list.className = 'repin-list';
+    // Group by role for easy scanning.
+    const grouped = {};
+    manifest.files.forEach(f => {
+        (grouped[f.role || 'other'] = grouped[f.role || 'other'] || []).push(f);
+    });
+    Object.keys(grouped).sort().forEach(role => {
+        const roleHeader = document.createElement('div');
+        roleHeader.className = 'repin-role';
+        roleHeader.textContent = role;
+        list.appendChild(roleHeader);
+
+        grouped[role].forEach(entry => {
+            const row = document.createElement('div');
+            row.className = 'repin-row';
+            const badge = document.createElement('span');
+            badge.className = 'repin-badge ' + (entry.pristine_pinnable ? 'repin-pinnable' : 'repin-unpinnable');
+            badge.textContent = entry.pristine_pinnable ? '✓ IPFS' : '— HTTPS';
+            badge.title = entry.pristine_pinnable
+                ? 'Came from IPFS. Re-pinning the pristine copy reproduces the source CID.'
+                : 'Came from HTTPS. Byte-pristine, but no on-chain CID to verify against.';
+            row.appendChild(badge);
+
+            const path = document.createElement('code');
+            path.className = 'repin-path';
+            path.textContent = entry.path;
+            row.appendChild(path);
+
+            if (entry.size_bytes) {
+                const size = document.createElement('span');
+                size.className = 'repin-size';
+                size.textContent = formatSize(entry.size_bytes);
+                row.appendChild(size);
+            }
+
+            row.appendChild(document.createElement('br'));
+
+            const srcLine = document.createElement('div');
+            srcLine.className = 'repin-source';
+            const srcLabel = document.createElement('span');
+            srcLabel.className = 'repin-source-label';
+            srcLabel.textContent = 'from: ';
+            srcLine.appendChild(srcLabel);
+            const srcUrl = document.createElement('code');
+            srcUrl.className = 'repin-source-url';
+            srcUrl.textContent = entry.source_url || '(unknown)';
+            srcUrl.title = entry.source_url || '';
+            srcLine.appendChild(srcUrl);
+            row.appendChild(srcLine);
+
+            if (entry.pristine_pinnable && entry.source_cid) {
+                const verifyLine = document.createElement('div');
+                verifyLine.className = 'repin-verify';
+                verifyLine.innerHTML =
+                    '<span class="repin-verify-label">verify:</span> ' +
+                    '<code>ipfs add --only-hash --cid-version=0 ' + escapeAttr(entry.pristine_path || entry.path) + '</code> ' +
+                    '→ <code>' + escapeAttr(entry.source_cid) + '</code>';
+                row.appendChild(verifyLine);
+            }
+
+            if (entry.pristine_path && entry.pristine_path !== entry.path) {
+                const hint = document.createElement('div');
+                hint.className = 'repin-pristine-hint';
+                hint.textContent = 'We patched this file — re-pin the .bak copy (' + entry.pristine_path + ') for the pristine CID.';
+                row.appendChild(hint);
+            }
+
+            list.appendChild(row);
+        });
+    });
+    container.appendChild(list);
+}
+
+function escapeAttr(s) {
+    return String(s).replace(/[&<>"']/g, c => (
+        {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+    ));
 }
 
 function renderPatchesMarkdown(container, md) {

@@ -622,24 +622,27 @@ def download_root_relative_assets(html_content, source_url, backup_path, on_prog
     fetched = 0
     path_map = {}  # root_path -> local_relative for HTML rewriting
 
+    from backend.services.fetch.manifest import record_source
+
     with ThreadPoolExecutor(max_workers=ASSET_DOWNLOAD_WORKERS) as ex:
         def _download_one(root_path):
             clean = root_path.lstrip('/')
             local_path = os.path.join(backup_path, clean.replace('/', os.sep))
-            if os.path.isfile(local_path) and os.path.getsize(local_path) > 0:
-                return root_path, clean, True
-            os.makedirs(os.path.dirname(local_path), exist_ok=True)
             asset_url = origin + root_path
+            if os.path.isfile(local_path) and os.path.getsize(local_path) > 0:
+                return root_path, clean, asset_url, True
+            os.makedirs(os.path.dirname(local_path), exist_ok=True)
             nbytes = stream_download(asset_url, local_path, timeout=120, retries=2)
-            return root_path, clean, nbytes > 0
+            return root_path, clean, asset_url, nbytes > 0
 
         futures = {ex.submit(_download_one, p): p for p in paths}
         for fut in as_completed(futures):
             try:
-                root_path, clean, ok = fut.result()
+                root_path, clean, asset_url, ok = fut.result()
                 if ok:
                     fetched += 1
                     path_map[root_path] = './' + clean
+                    record_source(backup_path, clean, asset_url, 'dependency')
                     if on_progress:
                         on_progress(f"  {clean}")
                 else:

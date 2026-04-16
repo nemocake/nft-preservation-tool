@@ -2067,3 +2067,93 @@
 .patch-diff-line-hunk  { color: var(--accent-blue); display: block; }
 .patch-diff-line-file  { color: rgba(239, 233, 216, 0.5); display: block; }
 .patch-diff-line-ctx   { color: rgba(239, 233, 216, 0.65); display: block; }
+
+/* Patches tab — section headers separating the diff log from the
+   re-pin manifest. Both live in the same panel so collectors see the
+   full audit trail in one place. */
+.patches-section {
+    margin-bottom: 1.25rem;
+}
+.patches-section-header {
+    font-size: 0.78rem;
+    color: var(--accent-orange);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    margin: 0 0 0.6rem;
+    padding-bottom: 0.2rem;
+    border-bottom: 1px solid rgba(255, 76, 0, 0.4);
+}
+
+/* Re-pin manifest entries */
+.repin-explain {
+    color: rgba(239, 233, 216, 0.8);
+    font-size: 0.72rem;
+    padding: 0.5rem 0.65rem;
+    margin-bottom: 0.75rem;
+    background: rgba(2, 176, 244, 0.05);
+    border-left: 2px solid var(--accent-blue);
+    line-height: 1.5;
+}
+.repin-explain code {
+    background: rgba(0, 0, 0, 0.35);
+    padding: 1px 4px;
+    font-size: 0.9em;
+}
+.repin-role {
+    color: rgba(255, 76, 0, 0.75);
+    font-size: 0.68rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin: 0.75rem 0 0.3rem;
+}
+.repin-row {
+    padding: 0.45rem 0.55rem;
+    margin-bottom: 0.35rem;
+    background: rgba(0, 0, 0, 0.3);
+    border-left: 2px solid rgba(255, 76, 0, 0.2);
+    font-size: 0.75rem;
+    line-height: 1.5;
+}
+.repin-badge {
+    display: inline-block;
+    font-size: 0.65rem;
+    padding: 0 5px;
+    margin-right: 0.5rem;
+    border: 1px solid currentColor;
+    letter-spacing: 0.03em;
+}
+.repin-pinnable   { color: #8bd17c; }
+.repin-unpinnable { color: rgba(239, 233, 216, 0.55); }
+.repin-path {
+    color: var(--accent-orange);
+    font-weight: bold;
+}
+.repin-size {
+    color: rgba(239, 233, 216, 0.45);
+    font-size: 0.68rem;
+    margin-left: 0.5rem;
+}
+.repin-source, .repin-verify, .repin-pristine-hint {
+    font-size: 0.7rem;
+    margin-left: 0.4rem;
+    color: rgba(239, 233, 216, 0.7);
+}
+.repin-source-label, .repin-verify-label {
+    color: rgba(239, 233, 216, 0.5);
+}
+.repin-source-url {
+    color: rgba(239, 233, 216, 0.85);
+    word-break: break-all;
+    font-size: 0.68rem;
+}
+.repin-verify code {
+    background: rgba(0, 0, 0, 0.45);
+    padding: 1px 4px;
+    font-size: 0.92em;
+    color: var(--accent-blue);
+    word-break: break-all;
+}
+.repin-pristine-hint {
+    color: rgba(255, 76, 0, 0.85);
+    font-style: italic;
+}

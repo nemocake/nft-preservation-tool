@@ -93,14 +93,28 @@ def parse_category_a(html):
 # IPFS download with gateway fallback
 # ---------------------------------------------------------------------------
 
-def download_ipfs_file(cid, filename, dest_path, label=''):
-    """Download a file from IPFS with gateway fallback. Returns bytes written or 0."""
+def download_ipfs_file(cid, filename, dest_path, label='', backup_path=None, file_rel=None, role='dependency'):
+    """Download a file from IPFS with gateway fallback. Returns bytes written or 0.
+
+    If `backup_path` + `file_rel` are provided, a manifest entry is recorded
+    on successful download so collectors can later verify the file's CID.
+    `role` defaults to 'dependency' which is right for p5/ort/wasm/model
+    downloads; the Fisher-Yates image caller overrides it to 'artwork_asset'.
+    """
+    source_url = f"ipfs://{cid}/{filename}" if filename else f"ipfs://{cid}"
     for gw in IPFS_GATEWAYS:
         url = f"{gw}{cid}/{filename}" if filename else f"{gw}{cid}"
         written = stream_download(url, dest_path, timeout=60,
                                   on_progress=lambda msg: print(f"  {label}{msg}"))
         if written > 0:
             print(f"  {label}Downloaded {filename or cid}: {format_size(written)} via {gw.split('/')[2]}")
+            if backup_path and file_rel:
+                try:
+                    from backend.services.fetch.manifest import record_source
+                    record_source(backup_path, file_rel, source_url, role,
+                                  source_cid=cid, original_name=filename or None)
+                except Exception:
+                    pass  # manifest is a nicety, don't fail the download
             return written
         if written == -1:
             continue  # 404, try next gateway
@@ -176,7 +190,9 @@ def fix_single(backup_path, on_progress=None):
     if os.path.isfile(dest) and os.path.getsize(dest) > 0:
         log(f"  Image {filename} already exists")
     else:
-        written = download_ipfs_file(params['cid'], filename, dest)
+        written = download_ipfs_file(params['cid'], filename, dest,
+                                     backup_path=backup_path, file_rel=filename,
+                                     role='artwork_asset')
         if written <= 0:
             log(f"  FAILED to download {filename}")
             return {'fixed': False, 'actions': actions}
@@ -221,7 +237,8 @@ def _fix_single_infinite(backup_path, html, html_path, log):
                        ('p5.min.js', _INFINITE_DEPS['p5.min.js'])]:
         dest = os.path.join(backup_path, name)
         if not (os.path.isfile(dest) and os.path.getsize(dest) > 0):
-            written = download_ipfs_file(cid, name, dest)
+            written = download_ipfs_file(cid, name, dest,
+                                         backup_path=backup_path, file_rel=name)
             if written > 0:
                 actions.append(f"Downloaded {name}")
             else:
@@ -233,13 +250,15 @@ def _fix_single_infinite(backup_path, html, html_path, log):
     for wasm_file in _WASM_FILES:
         wasm_dest = os.path.join(wasm_dir, wasm_file)
         if not (os.path.isfile(wasm_dest) and os.path.getsize(wasm_dest) > 0):
-            download_ipfs_file(_INFINITE_DEPS['wasm_dir'], wasm_file, wasm_dest)
+            download_ipfs_file(_INFINITE_DEPS['wasm_dir'], wasm_file, wasm_dest,
+                               backup_path=backup_path, file_rel=f'wasm/{wasm_file}')
 
     # Download ONNX models
     for model_file in _MODEL_FILES:
         model_dest = os.path.join(backup_path, model_file)
         if not (os.path.isfile(model_dest) and os.path.getsize(model_dest) > 0):
-            written = download_ipfs_file(_INFINITE_DEPS['models'], model_file, model_dest)
+            written = download_ipfs_file(_INFINITE_DEPS['models'], model_file, model_dest,
+                                         backup_path=backup_path, file_rel=model_file)
             if written > 0:
                 actions.append(f"Downloaded {model_file}")
 
@@ -354,7 +373,10 @@ def fix_bright_moments_images(dry_run=False):
         if os.path.isfile(dest) and os.path.getsize(dest) > 0:
             print(f"  Image already exists: {format_size(os.path.getsize(dest))}")
         else:
-            written = download_ipfs_file(params['cid'], filename, dest, label=f"[{nft_id}] ")
+            written = download_ipfs_file(params['cid'], filename, dest,
+                                         label=f"[{nft_id}] ",
+                                         backup_path=backup_path, file_rel=filename,
+                                         role='artwork_asset')
             if written <= 0:
                 print(f"  FAILED: could not download image")
                 failed += 1
@@ -476,14 +498,16 @@ def fix_bright_moments_infinite(dry_run=False):
     # 1. ort.min.js
     ort_dest = os.path.join(backup_path, 'ort.min.js')
     if not (os.path.isfile(ort_dest) and os.path.getsize(ort_dest) > 0):
-        download_ipfs_file(_INFINITE_DEPS['ort.min.js'], 'ort.min.js', ort_dest, label='ORT ')
+        download_ipfs_file(_INFINITE_DEPS['ort.min.js'], 'ort.min.js', ort_dest,
+                           label='ORT ', backup_path=backup_path, file_rel='ort.min.js')
     else:
         print(f"  ort.min.js already exists: {format_size(os.path.getsize(ort_dest))}")
 
     # 2. p5.min.js
     p5_dest = os.path.join(backup_path, 'p5.min.js')
     if not (os.path.isfile(p5_dest) and os.path.getsize(p5_dest) > 0):
-        download_ipfs_file(_INFINITE_DEPS['p5.min.js'], 'p5.min.js', p5_dest, label='P5 ')
+        download_ipfs_file(_INFINITE_DEPS['p5.min.js'], 'p5.min.js', p5_dest,
+                           label='P5 ', backup_path=backup_path, file_rel='p5.min.js')
     else:
         print(f"  p5.min.js already exists: {format_size(os.path.getsize(p5_dest))}")
 
@@ -495,7 +519,9 @@ def fix_bright_moments_infinite(dry_run=False):
         if os.path.isfile(wasm_dest) and os.path.getsize(wasm_dest) > 0:
             print(f"  wasm/{wasm_file} already exists: {format_size(os.path.getsize(wasm_dest))}")
             continue
-        written = download_ipfs_file(_INFINITE_DEPS['wasm_dir'], wasm_file, wasm_dest, label='WASM ')
+        written = download_ipfs_file(_INFINITE_DEPS['wasm_dir'], wasm_file, wasm_dest,
+                                     label='WASM ', backup_path=backup_path,
+                                     file_rel=f'wasm/{wasm_file}')
         if written <= 0:
             print(f"  WARNING: {wasm_file} not found (may not be needed by this runtime)")
 
@@ -505,7 +531,8 @@ def fix_bright_moments_infinite(dry_run=False):
         if os.path.isfile(model_dest) and os.path.getsize(model_dest) > 0:
             print(f"  {model_file} already exists: {format_size(os.path.getsize(model_dest))}")
             continue
-        download_ipfs_file(_INFINITE_DEPS['models'], model_file, model_dest, label='MODEL ')
+        download_ipfs_file(_INFINITE_DEPS['models'], model_file, model_dest,
+                           label='MODEL ', backup_path=backup_path, file_rel=model_file)
 
     # --- Rewrite HTML ---
     with open(html_path, 'r', encoding='utf-8') as f:

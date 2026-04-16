@@ -116,6 +116,7 @@ def localize_single(backup_path, dry_run=False):
         return result
 
     # Download each dependency
+    from backend.services.fetch.manifest import record_source
     url_to_local = {}
     all_ok = True
     for url in ext_urls:
@@ -126,6 +127,9 @@ def localize_single(backup_path, dry_run=False):
         if os.path.isfile(dest) and os.path.getsize(dest) > 0:
             url_to_local[url] = local_name
             result['deps_downloaded'] += 1
+            # Ensure the manifest still has this dep even if the file was
+            # downloaded by a previous run before the manifest existed.
+            record_source(backup_path, local_name, url, 'dependency')
             continue
 
         cached = download_to_cache(url, DEP_CACHE_DIR, url_to_local_name, cache_key)
@@ -133,6 +137,7 @@ def localize_single(backup_path, dry_run=False):
             shutil.copy2(cached, dest)
             url_to_local[url] = local_name
             result['deps_downloaded'] += 1
+            record_source(backup_path, local_name, url, 'dependency')
         else:
             result['deps_failed'] += 1
             all_ok = False

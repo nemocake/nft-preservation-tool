@@ -151,6 +151,22 @@ All settings live in `.env` (copy from `.env.example`, or let `setup` build it f
 
 The SQLite database lives at `backend/data/collection.db` and is created on first run.
 
+## Verifying file-level CIDs
+
+Every time the tool saves a file into a backup folder — the artwork, its thumbnail, a localized dependency, an IPFS-sourced asset, a patched HTML — it appends an entry to that folder's `ipfs_manifest.json` recording where the bytes came from. If the source was IPFS, the entry captures the CID.
+
+That lets you (or any future collector) re-pin the files locally and confirm the CIDs still match what was on-chain. With a running IPFS node (`ipfs daemon`), the check for any file marked pinnable in the manifest is:
+
+```
+ipfs add --only-hash --cid-version=0 <pristine_path>
+```
+
+The output should match `source_cid` from the manifest entry. If it does, the bytes are pristine and you can safely re-pin to any IPFS service.
+
+Each entry also records a `pristine_path` — for files the tool patched (e.g. HTML we injected a seed or CDN rewrite into), the pristine path points at the `.bak` snapshot taken before the first mutation. Re-pin the `.bak`, not the live file, to reproduce the original CID.
+
+**Note on folder-style pieces.** Some NFTs are deployed to IPFS as a folder of files rather than a single file — common for HTML art with separate JS, CSS, and fonts. Each individual file inside still reproduces its own CID, but reproducing the wrapper folder's CID requires identical filenames, no sidecar files, and no added deps. The tool adds `token_uri.json`, `BACKUP_NOTE.md`, and `ipfs_manifest.json` alongside the artwork, and may rename the main HTML. So file-level CIDs verify cleanly; the folder CID does not out of the box. A future release may add an optional pristine-folder mirror that makes folder-level re-pinning a one-step operation.
+
 ## Optional: IPFS Kubo for rescue
 
 When public IPFS gateways all fail for a given CID, you can fall back to a local IPFS node. Install [Kubo](https://docs.ipfs.tech/install/command-line/), run `ipfs daemon` in a separate terminal, then:

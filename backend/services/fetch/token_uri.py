@@ -156,6 +156,17 @@ def fetch_and_save_token_uri(item_id=None, row=None, backup_path=None, on_progre
         json.dump(metadata, f, indent=2, ensure_ascii=False)
     log(f"Saved token_uri.json ({os.path.getsize(dest)} bytes, on-chain via {scheme})")
 
+    # Manifest: record where token_uri.json came from. For tezos-storage
+    # URIs the source_cid was resolved through TzKT's big-map — we don't
+    # know the final content CID without re-hashing, so we leave
+    # source_cid as the token URI itself (pinnable=False). For direct
+    # ipfs:// token URIs, record_source mines the CID from the URL.
+    try:
+        from backend.services.fetch.manifest import record_source
+        record_source(backup_path, 'token_uri.json', token_uri, 'metadata')
+    except Exception:
+        pass
+
     if conn:
         conn.close()
 

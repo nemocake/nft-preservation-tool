@@ -457,20 +457,27 @@ def download_one(row, base_dir):
 
     def _save_media(url, prefix):
         """Download a URL and save as {prefix}.{ext}. Returns True on success."""
+        from backend.services.fetch.manifest import record_source
         resolved, is_data = resolve_url(url)
         if not resolved:
             return False
         if is_data:
             content, mime = resolved
             ext = guess_extension(mime, '')
-            with open(os.path.join(folder_path, f'{prefix}{ext}'), 'wb') as f:
+            out_rel = f'{prefix}{ext}'
+            with open(os.path.join(folder_path, out_rel), 'wb') as f:
                 f.write(content)
+            record_source(folder_path, out_rel, url,
+                          'thumbnail' if prefix == 'thumbnail' else 'artwork')
             return True
         content, content_type = download_file(url)
         if content:
             ext = guess_extension(content_type, url)
-            with open(os.path.join(folder_path, f'{prefix}{ext}'), 'wb') as f:
+            out_rel = f'{prefix}{ext}'
+            with open(os.path.join(folder_path, out_rel), 'wb') as f:
                 f.write(content)
+            record_source(folder_path, out_rel, url,
+                          'thumbnail' if prefix == 'thumbnail' else 'artwork')
             return True
         return False
 
