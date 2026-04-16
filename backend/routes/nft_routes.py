@@ -12,7 +12,7 @@ nft_bp = Blueprint('nft', __name__)
 @nft_bp.route('/<network>/<contract>/<token>', methods=['GET'])
 def get_nft_metadata(network: str, contract: str, token: str):
     """
-    Fetch detailed NFT metadata from LeRandom API.
+    Fetch detailed NFT metadata via Alchemy (ETH) or TzKT (XTZ).
 
     Args:
         network: Network identifier (ETH or XTZ)
