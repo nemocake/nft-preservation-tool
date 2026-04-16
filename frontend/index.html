@@ -600,9 +600,9 @@
                     <div class="scoring-factor">
                         <div class="factor-header">
                             <span class="factor-name">Metadata Completeness</span>
-                            <span class="factor-weight">20 pts</span>
+                            <span class="factor-weight">14 pts</span>
                         </div>
-                        <p>How complete the record is. Checks for: name, artist, platform, description, contract address, token ID, chain, medium, edition info, acquisition date, acquisition price, curatorial notes, category, render URL, and token URI.</p>
+                        <p>How complete the piece's on-chain self-description is across 10 fields: name, artist, platform, description, contract address, token ID, chain, medium, render URL, and token URI. Scoring ignores anything we populate ourselves (acquisition date / price) so the number reflects what the chain says about the piece, not what we've indexed.</p>
                     </div>
 
                     <div class="scoring-factor">
@@ -628,8 +628,8 @@
                 </div>
 
                 <div class="scoring-formula">
-                    <strong>Formula:</strong> Raw total is out of 105, scaled to 0-100.
-                    <code>score = (durability + backup + completeness + accessibility + custody) / 105 * 100</code>
+                    <strong>Formula:</strong> Raw total is out of 99, scaled to 0-100.
+                    <code>score = (durability + backup + completeness + accessibility + custody) / 99 * 100</code>
                 </div>
             </div>
         </div>

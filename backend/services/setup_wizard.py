@@ -24,22 +24,33 @@ def run_setup():
             _run_scan_prompt()
             return
 
+    # Wallets first — we use the ETH answer to decide whether the Alchemy
+    # key is relevant (XTZ-only users never need one).
     print()
-    print("  Step 1: Alchemy API Key")
-    print("  Get a free key at https://www.alchemy.com/")
-    alchemy_key = input("  Enter your Alchemy API key: ").strip()
-    if not alchemy_key:
-        print("  Warning: No Alchemy key provided. ETH scanning will not work.")
-
-    print()
-    print("  Step 2: Ethereum Wallet")
-    print("  Enter your ETH wallet address (or comma-separated for multiple)")
+    print("  Step 1: Ethereum Wallet (optional)")
+    print("  Enter your ETH wallet address (or comma-separated for multiple).")
+    print("  Press Enter to skip if you only collect on Tezos.")
     eth_wallet = input("  ETH address: ").strip()
 
     print()
-    print("  Step 3: Tezos Wallet (optional)")
-    print("  Enter your XTZ wallet address (or leave blank to skip)")
+    print("  Step 2: Tezos Wallet (optional)")
+    print("  Enter your XTZ wallet address (or leave blank to skip).")
     xtz_wallet = input("  XTZ address: ").strip()
+
+    print()
+    print("  Step 3: Alchemy API Key (only needed for Ethereum)")
+    if eth_wallet:
+        print("  Free tier is fine — get one at https://www.alchemy.com/.")
+        print("  You can also skip and add it later from the dashboard's")
+        print("  Wallet Profile panel, in which case ETH scanning stays")
+        print("  disabled until you do.")
+    else:
+        print("  You skipped the ETH wallet, so no key is needed right now.")
+        print("  Press Enter to skip — or paste a key anyway if you plan to")
+        print("  add an ETH wallet later from the dashboard.")
+    alchemy_key = input("  Alchemy key (press Enter to skip): ").strip()
+    if not alchemy_key and eth_wallet:
+        print("  OK — ETH scanning disabled until you add a key in the dashboard.")
 
     print()
     print("  Step 4: Backup Directory")

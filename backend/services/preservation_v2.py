@@ -132,7 +132,15 @@ def score_backup(item):
 
 
 def score_completeness(item):
-    """Score metadata completeness (18 pts)."""
+    """Score metadata completeness (14 pts).
+
+    Scores ONLY fields that come from the NFT's canonical on-chain metadata
+    or directly derivable from chain identity (contract, token_id, chain).
+    Fields populated by our own processes — acq_date / acq_price from the
+    transfer-scan price lookup, edition_number which most contracts don't
+    expose reliably — are deliberately excluded so the score reflects the
+    piece's on-chain self-description, not what we happen to have indexed.
+    """
     checks = [
         ('name', 1, item.get('name')),
         ('artist', 2, item.get('artist')),
@@ -142,9 +150,6 @@ def score_completeness(item):
         ('token_id', 1, item.get('token_id')),
         ('chain', 1, item.get('chain')),
         ('medium', 1, item.get('medium') or item.get('file_type')),
-        ('edition', 1, item.get('edition_number') or item.get('edition_type')),
-        ('acq_date', 1, item.get('acq_date')),
-        ('acq_price', 2, item.get('acq_price_usd') not in (None, '') or item.get('acq_price_crypto') not in (None, '')),
         ('render_url', 2, item.get('metadata_image') or item.get('metadata_animation_url')),
         ('token_uri', 1, item.get('token_uri')),
     ]
@@ -257,9 +262,9 @@ def score_item(item, classes=None):
     elif item.get('metadata_image') or item.get('metadata_animation_url'):
         accessibility = 10  # Has reachable URLs (not verified)
 
-    # Raw total is /103 (40 + 25 + 18 + 15 + 5), scale to /100
+    # Raw total is /99 (40 + 25 + 14 + 15 + 5), scale to /100
     raw_total = durability['score'] + backup['score'] + completeness['score'] + accessibility + custody['score']
-    total = round(raw_total / 103 * 100, 1)
+    total = round(raw_total / 99 * 100, 1)
 
     breakdown = {
         'durability': durability,

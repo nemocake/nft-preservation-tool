@@ -2100,7 +2100,7 @@ function openDetailPanel(item) {
     const factors = [
         { label: 'Storage Durability', score: breakdown.durability?.score || 0, max: 40 },
         { label: 'Local Backup', score: breakdown.backup?.score || 0, max: 25 },
-        { label: 'Metadata Completeness', score: breakdown.completeness?.score || 0, max: 20 },
+        { label: 'Metadata Completeness', score: breakdown.completeness?.score || 0, max: 14 },
         { label: 'Media Accessibility', score: breakdown.accessibility || 0, max: 15 },
         { label: 'Custody', score: breakdown.custody?.score || 0, max: 5 },
     ];

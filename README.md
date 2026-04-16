@@ -122,13 +122,13 @@ Real reports are the fastest way the fetch pipeline improves. If a piece renders
 
 ## Preservation scoring
 
-Each artwork gets a 0–100 score derived from five factors. Raw total is out of 103, scaled to 100.
+Each artwork gets a 0–100 score derived from five factors. Raw total is out of 99, scaled to 100.
 
 | Factor | Weight | Signal |
 |--------|--------|--------|
 | **Storage durability** | 40 pts | Where the token URI and media live. On-chain > Arweave > IPFS > HTTPS. A centralized `token_uri` caps the whole score (weakest-link penalty). |
 | **Local backup** | 25 pts | Full media on disk (25), metadata-only folder (10), HTML-index match only (5), nothing (0). |
-| **Metadata completeness** | 18 pts | 13 weighted fields: name, artist, contract, token ID, chain, platform, medium, edition, acquisition date/price, description, token URI, media URL. |
+| **Metadata completeness** | 14 pts | 10 on-chain fields: name, artist, contract, token ID, chain, platform, medium, description, token URI, render URL. Excludes acquisition date/price (our data, not the chain's) and edition (rarely reliably exposed). |
 | **Media accessibility** | 15 pts | Local file (15), URL that should resolve (10), nothing (0). |
 | **Custody** | 5 pts | In a configured `VAULT_*` address (5), held externally (2), burned (1), unknown (0). |
 
