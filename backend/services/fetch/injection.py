@@ -37,24 +37,30 @@ def inject_fxhash_seed(backup_path, iteration_hash):
     if not os.path.isfile(html_path):
         return False
 
+    from backend.services.fetch.patch_log import record_patch
     with open(html_path, 'r', encoding='utf-8', errors='replace') as f:
-        content = f.read()
+        before = f.read()
 
     # Already patched?
-    if f'|| "{iteration_hash}"' in content:
+    if f'|| "{iteration_hash}"' in before:
         return False
 
-    match = FXHASH_GETPARAM_RE.search(content)
+    match = FXHASH_GETPARAM_RE.search(before)
     if not match:
         return False
 
     original = match.group(1)
     patched = f'{original} || "{iteration_hash}"'
-    content = content.replace(original, patched, 1)
+    after = before.replace(original, patched, 1)
 
-    with open(html_path, 'w', encoding='utf-8') as f:
-        f.write(content)
-    return True
+    return record_patch(
+        backup_path, 'artwork.html', 'fxhash_seed',
+        f'Injected the on-chain iteration hash `{iteration_hash}` as a '
+        f'fallback for `new URLSearchParams(...).get("fxhash")` so the '
+        f'piece regenerates identically when opened offline instead of '
+        f'pulling a different hash from the URL.',
+        before, after,
+    )
 
 
 def inject_all_fxhash_seeds(dry_run=False):
@@ -147,58 +153,41 @@ def inject_chromium_pow_fix(backup_path):
 
     Returns True if patched, False if not applicable or already patched.
     """
+    from backend.services.fetch.patch_log import record_patch
     html_path = os.path.join(backup_path, 'artwork.html')
     if not os.path.isfile(html_path):
         return False
 
     with open(html_path, 'r', encoding='utf-8', errors='replace') as f:
-        content = f.read()
+        before = f.read()
 
     # Not affected?
-    if _CHROMIUM_POW_DETECT not in content:
+    if _CHROMIUM_POW_DETECT not in before:
         return False
 
     # Already patched?
-    if _CHROMIUM_POW_MARKER in content:
+    if _CHROMIUM_POW_MARKER in before:
         return False
 
     # Inject right after <head> tag
-    match = _HEAD_TAG_RE.search(content)
+    match = _HEAD_TAG_RE.search(before)
     if not match:
         return False
 
     insert_pos = match.end()
-    content = content[:insert_pos] + _CHROMIUM_POW_FIX + content[insert_pos:]
+    after = before[:insert_pos] + _CHROMIUM_POW_FIX + before[insert_pos:]
 
-    with open(html_path, 'w', encoding='utf-8') as f:
-        f.write(content)
-
-    # Append to BACKUP_NOTE.md
-    note_path = os.path.join(backup_path, 'BACKUP_NOTE.md')
-    note_lines = []
-    if os.path.isfile(note_path):
-        with open(note_path, 'r', encoding='utf-8') as f:
-            note_lines = f.readlines()
-
-    marker = '## Chromium Math.pow Overflow Fix'
-    if not any(marker in line for line in note_lines):
-        if note_lines:
-            note_lines.append('\n')
-        note_lines.append(f'{marker}\n')
-        note_lines.append('\n')
-        note_lines.append('**Modified:** `artwork.html`\n')
-        note_lines.append('**Reason:** Chromium changed how `Math.pow(58, 11)` handles integer overflow,\n')
-        note_lines.append('producing `24986644000165540000` instead of the original `24986644000165536000`.\n')
-        note_lines.append('This breaks the base-58 hash decoder used by fx(hash) to generate the PRNG seed,\n')
-        note_lines.append('causing artworks to render with different parameters than intended.\n')
-        note_lines.append('\n')
-        note_lines.append('**Fix:** Injected a `Math.pow` override that returns the correct pre-Chromium\n')
-        note_lines.append('value for `Math.pow(58, 11)` while delegating all other calls to the original.\n')
-
-        with open(note_path, 'w', encoding='utf-8') as f:
-            f.writelines(note_lines)
-
-    return True
+    return record_patch(
+        backup_path, 'artwork.html', 'chromium_pow_fix',
+        'Chromium changed how `Math.pow(58, 11)` handles integer overflow, '
+        'producing `24986644000165540000` instead of the pre-change '
+        '`24986644000165536000`. That breaks the base-58 hash decoder fx(hash) '
+        'pieces use to generate their PRNG seed, rendering with different '
+        'parameters than intended. The injected IIFE overrides Math.pow '
+        'only for the (58, 11) case and delegates everything else to the '
+        'original implementation.',
+        before, after,
+    )
 
 
 def inject_all_chromium_pow_fixes(dry_run=False):
@@ -264,7 +253,7 @@ def inject_all_chromium_pow_fixes(dry_run=False):
 REPLACESTATE_MARKER = '<!-- nft-metadata-tool: URL param injection -->'
 
 
-def _inject_replacestate(html_path, params, log, hash_fragment=''):
+def _inject_replacestate(html_path, backup_path, params, log, hash_fragment=''):
     """Inject a replaceState script into <head> that sets URL search params and hash.
 
     This is a universal approach that works regardless of how the artwork JS
@@ -272,10 +261,11 @@ def _inject_replacestate(html_path, params, log, hash_fragment=''):
     window.location.hash, etc. The script runs before any other code and sets
     the URL to include all edition-specific params and hash fragment.
     """
+    from backend.services.fetch.patch_log import record_patch
     with open(html_path, 'r', encoding='utf-8', errors='replace') as f:
-        content = f.read()
+        before = f.read()
 
-    if REPLACESTATE_MARKER in content:
+    if REPLACESTATE_MARKER in before:
         return False  # already injected
 
     # Build the suffix: query string + optional hash fragment
@@ -314,18 +304,25 @@ def _inject_replacestate(html_path, params, log, hash_fragment=''):
     )
 
     # Insert as early as possible after <head> (handles <head>, <head lang="en">, etc.)
-    head_match = re.search(r'(<head[^>]*>)', content, re.IGNORECASE)
+    head_match = re.search(r'(<head[^>]*>)', before, re.IGNORECASE)
     if head_match:
         insert_pos = head_match.end()
-        content = content[:insert_pos] + '\n' + script + content[insert_pos:]
+        after = before[:insert_pos] + '\n' + script + before[insert_pos:]
     else:
         # No <head> tag — prepend to the document (common for minimal on-chain HTML)
-        content = script + content
+        after = script + before
 
-    with open(html_path, 'w', encoding='utf-8') as f:
-        f.write(content)
-    log(f"  Injected replaceState with {', '.join(parts_desc)}")
-    return True
+    wrote = record_patch(
+        backup_path, 'artwork.html', 'url_params_replacestate',
+        f'Injected a `window.history.replaceState` script into `<head>` so '
+        f'`window.location.search` / `window.location.hash` are populated '
+        f'before any artwork code runs. Restores the URL suffix `{suffix}` '
+        f'that the hosting platform supplies at load time.',
+        before, after,
+    )
+    if wrote:
+        log(f"  Injected replaceState with {', '.join(parts_desc)}")
+    return wrote
 
 
 def inject_url_params(backup_path, animation_url, on_progress=None):
@@ -372,6 +369,7 @@ def inject_url_params(backup_path, animation_url, on_progress=None):
 
     def _inject_params_in_file(file_path, params_dict):
         """Inject param fallbacks in a single file. Returns list of injected keys."""
+        from backend.services.fetch.patch_log import record_patch
         with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
             content = f.read()
 
@@ -455,9 +453,17 @@ def inject_url_params(backup_path, animation_url, on_progress=None):
                     if key not in file_injected:
                         file_injected.append(key)
 
-        if content != original:
-            with open(file_path, 'w', encoding='utf-8') as f:
-                f.write(content)
+        if content != original and file_injected:
+            # File rel path for the patch log is everything after backup_path.
+            file_rel = os.path.relpath(file_path, backup_path).replace(os.sep, '/')
+            kv_list = ', '.join(f'`{k}`=`{params_dict[k]}`' for k in file_injected)
+            record_patch(
+                backup_path, file_rel, 'url_params_regex',
+                f'Injected URL parameter fallbacks ({kv_list}) so '
+                f'`params.X` / `params["X"]` / `.get("X")` expressions return '
+                f'the on-chain edition value when the URL lacks a query string.',
+                original, content,
+            )
 
         return file_injected
 
@@ -497,13 +503,16 @@ def inject_url_params(backup_path, animation_url, on_progress=None):
     # Universal fallback: inject replaceState script into <head> to set URL
     # params and/or hash fragment. This ensures ALL reading methods work
     # (URLSearchParams, window.location.hash, Object.fromEntries, etc.)
-    # regardless of variable naming or minification.
-    replacestate_injected = _inject_replacestate(html_path, params, log, hash_fragment)
+    # regardless of variable naming or minification. The helper records its
+    # own patch-log entry via record_patch.
+    replacestate_injected = _inject_replacestate(html_path, backup_path, params, log, hash_fragment)
 
     if not all_injected and not replacestate_injected:
         return False
 
-    # Build description of what was injected
+    # Build a short console-line summary of what we injected. The full
+    # machine-readable audit (with unified diffs) is already in
+    # BACKUP_NOTE.md thanks to record_patch.
     desc_parts = []
     if params:
         injected_keys = list(params.keys()) if replacestate_injected else all_injected
@@ -511,43 +520,6 @@ def inject_url_params(backup_path, animation_url, on_progress=None):
     if hash_fragment:
         desc_parts.append(f"hash fragment: #{hash_fragment[:40]}{'...' if len(hash_fragment) > 40 else ''}")
     log(f"Injected {', '.join(desc_parts)}")
-
-    # Write BACKUP_NOTE.md
-    note_path = os.path.join(backup_path, 'BACKUP_NOTE.md')
-    note_lines = []
-    if os.path.isfile(note_path):
-        with open(note_path, 'r', encoding='utf-8') as f:
-            note_lines = f.readlines()
-
-    marker = '## URL Parameter Injection'
-    if not any(marker in line for line in note_lines):
-        if note_lines:
-            note_lines.append('\n')
-        note_lines.append(f'{marker}\n')
-        note_lines.append(f'\n')
-        note_lines.append(f'**Modified:** `artwork.html` and any non-minified `.js` files referencing URL data\n')
-        note_lines.append(f'**Reason:** This piece reads edition-specific data from the URL.\n')
-        note_lines.append(f'When served locally without that data, the artwork breaks or renders incorrectly.\n')
-        note_lines.append(f'Fallback values have been injected from the on-chain animation URL.\n')
-        note_lines.append(f'\n')
-        note_lines.append(f'**Source URL:**\n')
-        note_lines.append(f'```\n{animation_url}\n```\n')
-        note_lines.append(f'\n')
-        if params:
-            note_lines.append(f'**Injected params:**\n')
-            for key in (list(params.keys()) if replacestate_injected else all_injected):
-                note_lines.append(f'- `{key}` = `{params[key]}`\n')
-            note_lines.append(f'\n')
-        if hash_fragment:
-            note_lines.append(f'**Injected hash fragment:** `#{hash_fragment}`\n')
-            note_lines.append(f'\n')
-        note_lines.append(f'This is a preservation bandage — the original HTML expected these values\n')
-        note_lines.append(f'from the hosting platform\'s URL. The fallback ensures offline playback\n')
-        note_lines.append(f'with the correct edition-specific rendering.\n')
-
-        with open(note_path, 'w', encoding='utf-8') as f:
-            f.writelines(note_lines)
-        log(f"Wrote BACKUP_NOTE.md")
 
     return True
 
@@ -649,7 +621,7 @@ def download_hash_fragment_assets(backup_path, animation_url, on_progress=None):
                 result['downloaded'] += 1
                 result['actions'].append(f"Asset {filename} already present")
                 _rewrite_gateway(html_path, html, original_gateway,
-                                 origin_ipfs, log)
+                                 origin_ipfs, log, backup_path=backup_path)
                 return result
 
             for gw in IPFS_GATEWAYS:
@@ -678,9 +650,9 @@ def download_hash_fragment_assets(backup_path, animation_url, on_progress=None):
     return result
 
 
-def _rewrite_gateway(html_path, html, original_gateway, origin_ipfs, log):
+def _rewrite_gateway(html_path, html, original_gateway, origin_ipfs, log, backup_path=None):
     """Rewrite an IPFS gateway URL in HTML to use local relative paths."""
-    import shutil
+    from backend.services.fetch.patch_log import record_patch
     new_html = html
 
     if origin_ipfs:
@@ -700,11 +672,18 @@ def _rewrite_gateway(html_path, html, original_gateway, origin_ipfs, log):
         new_html = new_html.replace(f'"{original_gateway}"', '"./"')
 
     if new_html != html:
-        bak_path = html_path + '.bak'
-        if not os.path.isfile(bak_path):
-            shutil.copy2(html_path, bak_path)
-        with open(html_path, 'w', encoding='utf-8') as f:
-            f.write(new_html)
+        bp = backup_path or os.path.dirname(html_path)
+        gateway_label = (
+            'window.location.origin + /ipfs/' if origin_ipfs
+            else original_gateway or 'IPFS gateway'
+        )
+        record_patch(
+            bp, 'artwork.html', 'hash_fragment_ipfs',
+            f'Rewrote IPFS gateway reference (`{gateway_label}`) to `./` so '
+            f'hash-fragment-sourced IPFS asset paths resolve from the local '
+            f'backup folder instead of hitting a remote gateway.',
+            html, new_html,
+        )
         log(f"  Rewrote IPFS gateway to local path")
 
 

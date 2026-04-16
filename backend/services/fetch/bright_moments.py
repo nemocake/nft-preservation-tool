@@ -182,12 +182,8 @@ def fix_single(backup_path, on_progress=None):
             return {'fixed': False, 'actions': actions}
         actions.append(f"Downloaded {filename} from IPFS")
 
-    # Back up original HTML
-    bak_path = html_path + '.bak'
-    if not os.path.isfile(bak_path):
-        shutil.copy2(html_path, bak_path)
-
     # Rewrite HTML
+    from backend.services.fetch.patch_log import record_patch
     new_html = html
     if params['has_var_cid']:
         new_html = re.sub(
@@ -203,8 +199,13 @@ def fix_single(backup_path, on_progress=None):
         log("  WARNING: HTML unchanged after rewrite")
         return {'fixed': False, 'actions': actions}
 
-    with open(html_path, 'w', encoding='utf-8') as f:
-        f.write(new_html)
+    record_patch(
+        backup_path, 'artwork.html', 'bright_moments_inline_ipfs',
+        'Rewrote the Bright Moments Fisher-Yates `loadImage()` IPFS URL '
+        'to a local `./` path so the selected image resolves from this '
+        'backup folder instead of the pinata gateway.',
+        html, new_html,
+    )
     log("  Rewrote loadImage() URL to local path")
     actions.append("Rewrote loadImage() IPFS URL to local path")
 
@@ -242,12 +243,8 @@ def _fix_single_infinite(backup_path, html, html_path, log):
             if written > 0:
                 actions.append(f"Downloaded {model_file}")
 
-    # Back up original HTML
-    bak_path = html_path + '.bak'
-    if not os.path.isfile(bak_path):
-        shutil.copy2(html_path, bak_path)
-
     # Rewrite HTML
+    from backend.services.fetch.patch_log import record_patch
     new_html = html
     ort_cid = _INFINITE_DEPS['ort.min.js']
     p5_cid = _INFINITE_DEPS['p5.min.js']
@@ -276,8 +273,13 @@ def _fix_single_infinite(backup_path, html, html_path, log):
         log("  WARNING: HTML unchanged after rewrite")
         return {'fixed': False, 'actions': actions}
 
-    with open(html_path, 'w', encoding='utf-8') as f:
-        f.write(new_html)
+    record_patch(
+        backup_path, 'artwork.html', 'bright_moments_inline_ipfs',
+        'Rewrote Bright Moments ONNX-runtime / p5 / WASM / ONNX-model '
+        'IPFS URLs to local paths so the ML-driven piece loads its '
+        'dependencies from this backup folder instead of the pinata gateway.',
+        html, new_html,
+    )
     log("  Rewrote ONNX/WASM/model URLs to local paths")
     actions.append("Rewrote all IPFS import/wasmPaths/model URLs to local")
 

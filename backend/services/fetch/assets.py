@@ -586,7 +586,6 @@ def download_root_relative_assets(html_content, source_url, backup_path, on_prog
     Returns count of assets downloaded.
     """
     from urllib.parse import urlparse
-    import shutil
 
     try:
         text = html_content.decode('utf-8', errors='replace') if isinstance(html_content, bytes) else html_content
@@ -653,22 +652,24 @@ def download_root_relative_assets(html_content, source_url, backup_path, on_prog
 
     # Rewrite HTML to use relative paths
     if path_map:
+        from backend.services.fetch.patch_log import record_patch
         html_path = os.path.join(backup_path, 'artwork.html')
         if os.path.isfile(html_path):
             with open(html_path, 'r', encoding='utf-8', errors='replace') as f:
-                content = f.read()
+                before = f.read()
 
-            bak_path = html_path + '.bak'
-            if not os.path.isfile(bak_path):
-                shutil.copy2(html_path, bak_path)
-
+            after = before
             for root_path, local_rel in path_map.items():
-                content = content.replace(root_path, local_rel)
+                after = after.replace(root_path, local_rel)
 
-            with open(html_path, 'w', encoding='utf-8') as f:
-                f.write(content)
-
-            if on_progress:
+            rewrites = '\n'.join(f'- `{k}` → `{v}`' for k, v in path_map.items())
+            if record_patch(
+                backup_path, 'artwork.html', 'root_relative_rewrite',
+                f'Rewrote {len(path_map)} root-relative asset reference(s) '
+                f'(`/…` → `./…`) so the backup renders correctly when '
+                f'opened as a local `file://` URL with no server behind it.\n\n{rewrites}',
+                before, after,
+            ) and on_progress:
                 on_progress(f"  Rewrote {len(path_map)} path(s) in artwork.html")
 
     return fetched

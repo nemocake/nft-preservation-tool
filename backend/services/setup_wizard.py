@@ -9,6 +9,51 @@ import os
 ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), '.env')
 
 
+def _looks_like_eth(addr: str) -> bool:
+    """Loose ETH address shape check (0x + 40 hex chars)."""
+    a = addr.strip()
+    return a.startswith('0x') and len(a) == 42
+
+
+def _looks_like_xtz(addr: str) -> bool:
+    """Loose Tezos address shape check (tz1/tz2/tz3 implicit or KT1 contract)."""
+    a = addr.strip()
+    return a.startswith(('tz1', 'tz2', 'tz3', 'KT1'))
+
+
+def _prompt_wallet(label: str, chain: str, validator, counter_validator) -> str:
+    """Prompt for a wallet address, retrying once if the user pastes a
+    clearly wrong-chain address (e.g. a tz1 in the ETH field). Empty is
+    always accepted — both wallets are optional.
+
+    validator: returns True for addresses that look right for this chain.
+    counter_validator: returns True for addresses that look like the OTHER
+    chain — used to produce a specific "looks like an XTZ address"
+    nudge rather than a generic validation failure.
+    """
+    for attempt in range(2):
+        raw = input(f"  {label}: ").strip()
+        if not raw:
+            return ''
+        # Accept comma-separated input; validate each piece individually.
+        pieces = [p.strip() for p in raw.split(',') if p.strip()]
+        bad = [p for p in pieces if not validator(p)]
+        if not bad:
+            return raw
+        # Detect the common "pasted in wrong field" mistake specifically.
+        wrong_chain = [p for p in bad if counter_validator(p)]
+        if wrong_chain:
+            other = 'Tezos' if chain == 'ETH' else 'Ethereum'
+            print(f"  That looks like a {other} address, not {chain}.")
+        else:
+            print(f"  That doesn't look like a valid {chain} address.")
+        if attempt == 0:
+            print("  Try again, or press Enter to leave blank.")
+    # After two tries, fall through with whatever they typed — still
+    # optional, and they can fix it from the dashboard later.
+    return raw
+
+
 def run_setup():
     print("=" * 50)
     print("  NFT Preservation Tool — Setup")
@@ -30,12 +75,16 @@ def run_setup():
     print("  Step 1: Ethereum Wallet (optional)")
     print("  Enter your ETH wallet address (or comma-separated for multiple).")
     print("  Press Enter to skip if you only collect on Tezos.")
-    eth_wallet = input("  ETH address: ").strip()
+    eth_wallet = _prompt_wallet("ETH address", 'ETH',
+                                validator=_looks_like_eth,
+                                counter_validator=_looks_like_xtz)
 
     print()
     print("  Step 2: Tezos Wallet (optional)")
     print("  Enter your XTZ wallet address (or leave blank to skip).")
-    xtz_wallet = input("  XTZ address: ").strip()
+    xtz_wallet = _prompt_wallet("XTZ address", 'XTZ',
+                                validator=_looks_like_xtz,
+                                counter_validator=_looks_like_eth)
 
     print()
     print("  Step 3: Alchemy API Key (only needed for Ethereum)")
@@ -54,8 +103,11 @@ def run_setup():
 
     print()
     print("  Step 4: Backup Directory")
-    print("  Where should artwork files be stored? (default: ./backups)")
-    backup_dir = input("  Backup dir: ").strip() or './backups'
+    print("  Where should downloaded artwork files live on disk?")
+    print("  Press Enter to use the default: a 'backups' folder inside this project.")
+    print("  Or enter an absolute path (e.g. D:\\nft-archive or ~/NFTArchive) to")
+    print("  store them somewhere else.")
+    backup_dir = input("  Backup dir (Enter for default): ").strip() or './backups'
 
     # Write .env
     lines = [

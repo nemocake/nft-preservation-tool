@@ -107,6 +107,10 @@ def init_db():
     # everything from the Wallet Profile UI. Idempotent via UNIQUE(address):
     # existing rows are left alone, so a user who toggled hot↔vault via the
     # UI won't have their choice reverted by the env seed on next startup.
+    # Prefix-aware chain override: if the user accidentally pasted an XTZ
+    # address into WALLET_ETH (or vice versa), the address shape wins over
+    # the env var it came from — first-wins ordering used to silently
+    # stick the wallet on the wrong chain.
     try:
         from backend.config import WALLET_ETH, WALLET_XTZ, VAULT_ETH, VAULT_XTZ
         seed = [
@@ -118,6 +122,13 @@ def init_db():
         for addr, chain, is_vault in seed:
             if not addr:
                 continue
+            # Re-route addresses whose shape contradicts the env var they
+            # came from. tz1/tz2/tz3/KT1 → XTZ, 0x…(42) → ETH.
+            a = addr.strip()
+            if a.startswith(('tz1', 'tz2', 'tz3', 'KT1')):
+                chain = 'XTZ'
+            elif a.startswith('0x') and len(a) == 42:
+                chain = 'ETH'
             conn.execute(
                 "INSERT OR IGNORE INTO wallets (address, chain, label, is_vault) VALUES (?, ?, '', ?)",
                 (addr, chain, is_vault)

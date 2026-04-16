@@ -273,11 +273,12 @@ async function loadItemById(id, indexInQueue) {
         updateInfoBar(item);
         updateFlagButtons(item);
 
-        // Load all four panels in parallel
+        // Load all panels in parallel
         renderPreview(item);
         renderThumbnail(item);
         renderMetadata(item);
         renderFolderContents(item);
+        renderPatches(item);
     } catch (err) {
         console.error('Failed to load item:', err);
     }
@@ -308,6 +309,10 @@ function clearAllPanels() {
     dom.thumbnailArea.innerHTML = '<div class="tester-empty">--</div>';
     dom.metadataArea.innerHTML = '<div class="tester-empty">--</div>';
     dom.folderFileList.innerHTML = '<span class="folder-empty">--</span>';
+    const patchesArea = document.getElementById('patches-area');
+    if (patchesArea) patchesArea.innerHTML = '<div class="patches-empty">--</div>';
+    const badge = document.getElementById('patches-badge');
+    if (badge) badge.style.display = 'none';
 }
 
 // ── Artwork tab ──────────────────────────────────────────────────
@@ -748,6 +753,147 @@ async function renderFolderContents(item) {
         console.error('Failed to load folder contents:', err);
         dom.folderFileList.innerHTML = '<span class="folder-empty">Error loading</span>';
     }
+}
+
+// ── Patches tab ──────────────────────────────────────────────────
+//
+// Reads the backup's BACKUP_NOTE.md (the audit record every patch
+// writes to via record_patch). Parses the markdown into sections
+// (one per patch application, headed by `^## `) and renders each
+// with a collapsible unified-diff view. Diff lines get + / - /
+// hunk-header color coding so collectors can scan the exact bytes
+// we changed without leaving the Tester.
+
+async function renderPatches(item) {
+    const area = document.getElementById('patches-area');
+    const badge = document.getElementById('patches-badge');
+    if (!area) return;
+    if (!item || !item.id) {
+        area.innerHTML = '<div class="patches-empty">--</div>';
+        if (badge) badge.style.display = 'none';
+        return;
+    }
+    area.innerHTML = '<div class="patches-empty">Loading...</div>';
+    try {
+        const resp = await fetch(`${API}/tester/backup-note/${item.id}?_=${Date.now()}`);
+        if (!resp.ok) throw new Error(`${resp.status}`);
+        const data = await resp.json();
+        if (!data.exists || !data.content) {
+            area.innerHTML = '<div class="patches-empty">No patches applied to this backup.</div>';
+            if (badge) badge.style.display = 'none';
+            return;
+        }
+        renderPatchesMarkdown(area, data.content);
+        // Badge count is the number of ## sections (preamble has no ##).
+        const count = (data.content.match(/^## /gm) || []).length;
+        if (badge) {
+            if (count > 0) {
+                badge.textContent = count;
+                badge.style.display = '';
+            } else {
+                badge.style.display = 'none';
+            }
+        }
+    } catch (err) {
+        console.error('Failed to load patch log:', err);
+        area.innerHTML = '<div class="patches-empty">Error loading patch log.</div>';
+        if (badge) badge.style.display = 'none';
+    }
+}
+
+function renderPatchesMarkdown(container, md) {
+    container.innerHTML = '';
+    // Split on ## section headers, keeping everything before the first
+    // header as the preamble.
+    const sections = md.split(/^## /m);
+    const preamble = sections.shift() || '';
+    if (preamble.trim()) {
+        const pre = document.createElement('div');
+        pre.className = 'patches-preamble';
+        // Strip the top-level # title + horizontal rule; show the
+        // explanation paragraph only.
+        pre.textContent = preamble
+            .replace(/^#[^\n]*\n/, '')
+            .replace(/^---\s*$/gm, '')
+            .trim();
+        container.appendChild(pre);
+    }
+    if (sections.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'patches-empty';
+        empty.textContent = 'Patch log exists but contains no entries yet.';
+        container.appendChild(empty);
+        return;
+    }
+    sections.forEach((raw, idx) => {
+        const section = '## ' + raw;
+        container.appendChild(buildPatchEntry(section, idx === 0));
+    });
+}
+
+function buildPatchEntry(section, openByDefault) {
+    const entry = document.createElement('details');
+    entry.className = 'patch-entry';
+    if (openByDefault) entry.open = true;
+
+    // Header line: "## <kind> — <timestamp>"
+    const headerMatch = section.match(/^##\s+(.+?)(?:\s+—\s+(.+))?$/m);
+    const kind = headerMatch ? headerMatch[1].trim() : 'patch';
+    const when = headerMatch && headerMatch[2] ? headerMatch[2].trim() : '';
+
+    const summary = document.createElement('summary');
+    summary.className = 'patch-summary';
+    const kindSpan = document.createElement('span');
+    kindSpan.className = 'patch-kind';
+    kindSpan.textContent = kind;
+    summary.appendChild(kindSpan);
+    if (when) {
+        const timeSpan = document.createElement('span');
+        timeSpan.className = 'patch-time';
+        timeSpan.textContent = when;
+        summary.appendChild(timeSpan);
+    }
+    entry.appendChild(summary);
+
+    // Body: strip the header line, render the rest. Pull out the
+    // fenced ```diff block for colorization and show prose above it.
+    const body = section.replace(/^##[^\n]*\n/, '');
+    const diffMatch = body.match(/```diff\s*\n([\s\S]*?)```/);
+    const prose = diffMatch
+        ? body.slice(0, diffMatch.index).replace(/<details>|<\/details>|<summary>[\s\S]*?<\/summary>/g, '').trim()
+        : body.replace(/<details>|<\/details>|<summary>[\s\S]*?<\/summary>/g, '').trim();
+
+    if (prose) {
+        const proseDiv = document.createElement('div');
+        proseDiv.className = 'patch-prose';
+        proseDiv.textContent = prose;
+        entry.appendChild(proseDiv);
+    }
+
+    if (diffMatch) {
+        const pre = document.createElement('pre');
+        pre.className = 'patch-diff';
+        const diffText = diffMatch[1];
+        diffText.split('\n').forEach((line) => {
+            const span = document.createElement('span');
+            if (line.startsWith('+++') || line.startsWith('---')) {
+                span.className = 'patch-diff-line-file';
+            } else if (line.startsWith('@@')) {
+                span.className = 'patch-diff-line-hunk';
+            } else if (line.startsWith('+')) {
+                span.className = 'patch-diff-line-add';
+            } else if (line.startsWith('-')) {
+                span.className = 'patch-diff-line-del';
+            } else {
+                span.className = 'patch-diff-line-ctx';
+            }
+            span.textContent = line + '\n';
+            pre.appendChild(span);
+        });
+        entry.appendChild(pre);
+    }
+
+    return entry;
 }
 
 // ── UI updates ───────────────────────────────────────────────────

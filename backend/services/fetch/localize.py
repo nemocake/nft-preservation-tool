@@ -137,23 +137,27 @@ def localize_single(backup_path, dry_run=False):
             result['deps_failed'] += 1
             all_ok = False
 
-    # Only rewrite HTML if ALL deps were downloaded
+    # Only rewrite HTML if ALL deps were downloaded. Route the final
+    # mutation through record_patch so the pristine snapshot + unified
+    # diff land in BACKUP_NOTE.md alongside everything else.
     if all_ok and url_to_local:
+        from backend.services.fetch.patch_log import record_patch
         with open(html_path, 'r', encoding='utf-8', errors='replace') as f:
-            content = f.read()
+            before = f.read()
 
-        # Back up original
-        bak_path = html_path + '.bak'
-        if not os.path.isfile(bak_path):
-            shutil.copy2(html_path, bak_path)
-
-        # Replace CDN URLs with local paths
+        after = before
         for url, local_name in url_to_local.items():
-            content = content.replace(url, './' + local_name)
+            after = after.replace(url, './' + local_name)
 
-        with open(html_path, 'w', encoding='utf-8') as f:
-            f.write(content)
-        result['rewritten'] = True
+        rewrites = '\n'.join(f'- `{url}` → `./{name}`' for url, name in url_to_local.items())
+        result['rewritten'] = record_patch(
+            backup_path, 'artwork.html', 'localize_deps',
+            f'Localized {len(url_to_local)} CDN dependency URL(s) so the '
+            f'piece runs without a network connection. Each dep was '
+            f'downloaded into this backup folder and the HTML was '
+            f'rewritten to reference the local copy.\n\n{rewrites}',
+            before, after,
+        )
 
     return result
 

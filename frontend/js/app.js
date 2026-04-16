@@ -2158,6 +2158,9 @@ function openDetailPanel(item) {
     const ipfsIssueHtml = item.backup_ipfs_issue
         ? `<p><strong>IPFS Issue:</strong> <span class="backup-ipfs-issue">${escapeHTML(item.backup_ipfs_issue)}</span></p>`
         : '';
+    // Patch-log indicator — check backend for BACKUP_NOTE.md existence.
+    // Async-populated after render to avoid blocking the panel open.
+    const patchLogHtml = `<p id="detail-patch-log-${item.id}" style="display:none"><strong>Patches:</strong> <a href="/tester.html#item-${item.id}" target="_blank" rel="noopener">view log &rarr;</a></p>`;
 
     // scan-backups legacy match metadata — shown as a small supplemental
     // line when present, never as the primary "is it backed up" signal.
@@ -2177,6 +2180,7 @@ function openDetailPanel(item) {
             ${item.backup_path ? `<p><strong>Path:</strong> <code>${escapeHTML(item.backup_path)}</code>${item.backup_has_media ? ` <button class="copy-btn open-folder-btn" data-path="${escapeHTML(item.backup_path)}" data-ext="${escapeHTML(item.backup_media_ext || '.html')}" data-medium="${escapeHTML(item.medium || '')}" title="Open artwork in browser">View</button>` : ''}</p>` : ''}
             ${reviewHtml}
             ${ipfsIssueHtml}
+            ${patchLogHtml}
             ${matchHtml}
             <div class="backup-actions">${openInTesterBtn}</div>
         </div>`;
@@ -2258,6 +2262,21 @@ function openDetailPanel(item) {
     `;
 
     overlay.style.display = 'flex';
+
+    // Async: does this item's backup have a BACKUP_NOTE.md? Only show the
+    // "view log" row if patches have actually been recorded. Non-blocking —
+    // the detail panel renders immediately, the link fades in if relevant.
+    if (item.backup_path) {
+        fetch(`${API_BASE}/db/tester/backup-note/${item.id}`)
+            .then(r => r.ok ? r.json() : null)
+            .then(data => {
+                if (data && data.exists) {
+                    const row = document.getElementById(`detail-patch-log-${item.id}`);
+                    if (row) row.style.display = '';
+                }
+            })
+            .catch(() => { /* silent — link just stays hidden */ });
+    }
 
     // Wire up "Find Acquisition Tx" button
     const findBtn = content.querySelector('.find-acq-btn');

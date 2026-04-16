@@ -598,6 +598,11 @@
     min-width: 0;
 }
 
+.tester-tab-panels.split-view #tab-patches.active {
+    flex: 3;
+    min-width: 0;
+}
+
 /* Artwork tab */
 .tester-preview {
     flex: 1;
@@ -1964,3 +1969,101 @@
     font-size: 0.9rem;
     padding: 0 0.3rem;
 }
+
+/* Patches tab — audit log of every mutation recorded via record_patch.
+   Styled to match the existing Backup Contents panel: dark background,
+   DOS-VGA font, unified-diff lines colorized in the GitHub convention
+   (+ green / - red / hunk-header muted). */
+.tester-tab-badge {
+    display: inline-block;
+    margin-left: 0.3rem;
+    padding: 0 0.35rem;
+    background: var(--accent-orange);
+    color: #000;
+    font-size: 0.65rem;
+    line-height: 1.3;
+    border-radius: 1px;
+}
+.tester-patches {
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8rem;
+    color: #efe9d8;
+    overflow-y: auto;
+    height: 100%;
+}
+.patches-empty {
+    color: rgba(239, 233, 216, 0.4);
+    font-size: 0.78rem;
+    padding: 0.5rem 0;
+}
+.patches-preamble {
+    color: rgba(239, 233, 216, 0.7);
+    font-size: 0.75rem;
+    padding: 0.35rem 0.5rem;
+    margin-bottom: 0.75rem;
+    border-left: 2px solid var(--accent-orange);
+    white-space: pre-wrap;
+    line-height: 1.4;
+}
+.patch-entry {
+    margin-bottom: 0.6rem;
+    border: 1px solid rgba(255, 76, 0, 0.25);
+    padding: 0.35rem 0.5rem 0.4rem;
+    background: rgba(0, 0, 0, 0.25);
+}
+.patch-entry[open] {
+    background: rgba(0, 0, 0, 0.4);
+}
+.patch-summary {
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    font-size: 0.8rem;
+    list-style: none;
+}
+.patch-summary::-webkit-details-marker { display: none; }
+.patch-summary::marker { content: ''; }
+.patch-summary::before {
+    content: '▶';
+    color: var(--accent-orange);
+    font-size: 0.65rem;
+    margin-right: 0.4rem;
+}
+.patch-entry[open] > .patch-summary::before {
+    content: '▼';
+}
+.patch-kind {
+    color: var(--accent-orange);
+    font-weight: bold;
+    letter-spacing: 0.02em;
+}
+.patch-time {
+    color: rgba(239, 233, 216, 0.5);
+    font-size: 0.7rem;
+}
+.patch-prose {
+    color: rgba(239, 233, 216, 0.85);
+    font-size: 0.72rem;
+    margin: 0.4rem 0 0.5rem 1rem;
+    white-space: pre-wrap;
+    line-height: 1.45;
+}
+.patch-diff {
+    margin: 0.35rem 0 0;
+    padding: 0.4rem 0.5rem;
+    background: #000;
+    border-left: 2px solid rgba(255, 76, 0, 0.4);
+    font-family: var(--font-family);
+    font-size: 0.72rem;
+    line-height: 1.35;
+    white-space: pre;
+    overflow-x: auto;
+    color: rgba(239, 233, 216, 0.8);
+}
+.patch-diff-line-add   { color: #8bd17c; display: block; }
+.patch-diff-line-del   { color: #ff6b6b; display: block; }
+.patch-diff-line-hunk  { color: var(--accent-blue); display: block; }
+.patch-diff-line-file  { color: rgba(239, 233, 216, 0.5); display: block; }
+.patch-diff-line-ctx   { color: rgba(239, 233, 216, 0.65); display: block; }

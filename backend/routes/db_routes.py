@@ -1199,6 +1199,39 @@ def set_medium(item_id):
     })
 
 
+@db_bp.route('/tester/backup-note/<int:item_id>')
+def get_tester_backup_note(item_id):
+    """Return the raw BACKUP_NOTE.md markdown for a backup folder.
+
+    Every mutation the preservation pipeline applies to files in the
+    backup (localize-deps, fxhash seed inject, url-param inject, root-
+    relative rewrite, Bright Moments fix, patch-fetch, etc.) appends a
+    structured section here with a unified diff. The Tester's "Patches
+    applied" panel reads this endpoint to render the audit trail.
+    Returns {exists: false} cleanly when no patches have run yet.
+    """
+    from backend.services.fetch.patch_log import BACKUP_NOTE_FILENAME
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT backup_path FROM nfts WHERE id = ?", (item_id,)).fetchone()
+    finally:
+        conn.close()
+    if not row or not row['backup_path']:
+        return jsonify({'exists': False, 'content': '', 'path': None})
+
+    note_path = os.path.join(row['backup_path'], BACKUP_NOTE_FILENAME)
+    if not os.path.isfile(note_path):
+        return jsonify({'exists': False, 'content': '', 'path': note_path})
+
+    try:
+        with open(note_path, 'r', encoding='utf-8', errors='replace') as f:
+            content = f.read()
+    except OSError as e:
+        return jsonify({'error': f'Could not read backup note: {e}'}), 500
+
+    return jsonify({'exists': True, 'content': content, 'path': note_path})
+
+
 @db_bp.route('/tester/folder/<int:item_id>')
 def get_tester_folder(item_id):
     """List the contents of a backup folder with file sizes."""
@@ -1982,17 +2015,23 @@ def patch_fetch_missing(item_id):
 
     # Rewrite HTML for root-relative paths
     if html_rewrites:
+        from backend.services.fetch.patch_log import record_patch
         html_path = os.path.join(bp, 'artwork.html')
         if os.path.isfile(html_path):
             with open(html_path, 'r', encoding='utf-8', errors='replace') as f:
-                content = f.read()
-            bak_path = html_path + '.bak'
-            if not os.path.isfile(bak_path):
-                shutil.copy2(html_path, bak_path)
+                before = f.read()
+            after = before
             for old_path, new_path in html_rewrites.items():
-                content = content.replace(old_path, new_path)
-            with open(html_path, 'w', encoding='utf-8') as f:
-                f.write(content)
+                after = after.replace(old_path, new_path)
+            rewrites = '\n'.join(f'- `{k}` → `{v}`' for k, v in html_rewrites.items())
+            record_patch(
+                bp, 'artwork.html', 'patch_fetch',
+                f'Patched {len(html_rewrites)} previously-missing root-relative '
+                f'asset reference(s) via the Backup Tester. Assets were '
+                f'downloaded into this backup folder; the HTML was rewritten '
+                f'to reference the local copies.\n\n{rewrites}',
+                before, after,
+            )
 
     fetched = sum(1 for r in results if r['ok'])
     failed = sum(1 for r in results if not r['ok'])
