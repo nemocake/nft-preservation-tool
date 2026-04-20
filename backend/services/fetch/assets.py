@@ -23,16 +23,29 @@ ASSET_DOWNLOAD_WORKERS = 5
 # Regexes
 # ---------------------------------------------------------------------------
 
-# Matches relative asset paths in HTML: src/href, ES module imports, CSS url()
+# Matches relative asset paths in HTML and JS:
+#   - src/href attributes
+#   - ES module static imports (`from "./x"`) and dynamic imports (`import("./x")`)
+#   - CSS url()
+#   - fetch("./x") — runtime JSON/asset loads (caught scan-missing before but
+#     missed by the initial fetch pass; kept in sync now)
+#   - new Audio("./x") and .src = "./x" — audio/image loaders in JS
+# All patterns skip absolute URLs, data:, protocol-relative, and fragments.
 _RELATIVE_ASSET_RE = re.compile(
     r'''(?:'''
     r'''(?:src|href)\s*=\s*["']((?:\.\/)?(?!https?://|data:|//|#)[^"'\s>]+)["']'''
     r'''|'''
-    r'''(?:from|import)\s*\(\s*["']((?:\.\/)?(?!https?://|data:|//|#)[^"'\s)]+)["']'''
+    r'''(?:from|import)\s*\(\s*["'`]((?:\.\/)?(?!https?://|data:|//|#)[^"'`\s)]+)["'`]'''
     r'''|'''
-    r'''from\s+["']((?:\.\/)?(?!https?://|data:|//|#)[^"'\s]+)["']'''
+    r'''from\s+["'`]((?:\.\/)?(?!https?://|data:|//|#)[^"'`\s]+)["'`]'''
     r'''|'''
-    r'''url\(\s*["']((?:\.\/)?(?!https?://|data:|//|#)[^"'\s)]+)["']\s*\)'''
+    r'''url\(\s*["']?((?:\.\/)?(?!https?://|data:|//|#)[^"'\s)]+)["']?\s*\)'''
+    r'''|'''
+    r'''fetch\(\s*["'`]((?:\.\/)?(?!https?://|data:|//|#)[^"'`\s)]+)["'`]'''
+    r'''|'''
+    r'''new\s+Audio\s*\(\s*["'`]((?:\.\/)?(?!https?://|data:|//|#)[^"'`\s)]+)["'`]'''
+    r'''|'''
+    r'''\.src\s*=\s*["'`]((?:\.\/)?(?!https?://|data:|//|#)[^"'`\s>]+)["'`]'''
     r''')''',
     re.IGNORECASE,
 )
@@ -85,6 +98,73 @@ _ROOT_RELATIVE_RE = re.compile(
 
 # Paths to skip when downloading root-relative assets
 _ROOT_SKIP_PATTERNS = ('google', 'analytics', 'favicon', 'apple-touch-icon', '.ico')
+
+
+# ---------------------------------------------------------------------------
+# JSON manifest scanner
+# ---------------------------------------------------------------------------
+
+# Extension set for manifest path detection — reuse the _JS_ASSET_RE
+# extensions. A path is only queued from a manifest if it ends in one of these.
+_MANIFEST_EXTS = (
+    'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'avif', 'svg', 'ico',
+    'woff', 'woff2', 'ttf', 'otf', 'eot',
+    'mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a',
+    'mp4', 'webm', 'mov', 'm4v',
+    'glb', 'gltf', 'obj', 'mtl', 'fbx', 'stl', '3mf',
+    'frag', 'vert', 'glsl',
+    'hdr', 'exr', 'ktx', 'basis',
+    'csv', 'xml', 'data', 'bin', 'wasm', 'txt', 'json',
+)
+
+
+def _looks_like_asset_path(s):
+    """Return True if s is a plausible relative asset path (ends in known ext)."""
+    if not isinstance(s, str) or not s:
+        return False
+    if s.startswith(('http://', 'https://', 'data:', '//', '#', 'blob:', 'javascript:')):
+        return False
+    # Must contain at least one slash (tile manifests like "BC/foo.png") OR
+    # just be a bare filename with extension; be lenient here
+    dot = s.rfind('.')
+    if dot < 0:
+        return False
+    ext = s[dot + 1:].lower().split('?')[0].split('#')[0]
+    return ext in _MANIFEST_EXTS
+
+
+def _extract_json_asset_paths(json_bytes):
+    """Parse JSON and recursively walk it collecting asset-looking string values.
+
+    Designed for manifest files like sprites.json which have entries
+    like {"src": "BC/T_30x30_BC-LB_1.png", ...} but is schema-agnostic —
+    it just looks at every string value in the tree.
+
+    Returns a set of candidate relative paths. Caller is responsible for
+    path-safety validation before joining to the backup folder.
+    """
+    import json as _json
+    try:
+        text = json_bytes.decode('utf-8', errors='replace') if isinstance(json_bytes, bytes) else json_bytes
+        data = _json.loads(text)
+    except Exception:
+        return set()
+
+    found = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, str):
+            if _looks_like_asset_path(node):
+                found.add(node)
+
+    walk(data)
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -162,6 +242,9 @@ def download_ipfs_assets(html_content, base_cid, backup_path):
 
     raw_matches = _RELATIVE_ASSET_RE.findall(text)
     assets = list({next((g for g in m if g), '') for m in raw_matches} - {''})
+    # Drop paths that still contain unresolved template variables
+    # (e.g. fetch(`./data/${id}.json`)); those would 404 and waste IPFS requests.
+    assets = [a for a in assets if '${' not in a and '{{' not in a]
     if not assets:
         return 0
 
@@ -193,9 +276,55 @@ def download_ipfs_assets(html_content, base_cid, backup_path):
 
     # Second pass: scan downloaded JS files for their own imports (ES modules)
     # This catches import chains like: HTML → stairs.js → audio.js → sounds/
+    # Also re-scan any JSON we just downloaded so manifest entries (sprites.json,
+    # atlases, model definitions) pull in their listed files.
+    known = set(cleans)
+
+    def _run_pass(new_paths, label):
+        """Download a batch of relative paths, return how many succeeded."""
+        nonlocal fetched
+        if not new_paths:
+            return 0
+        gained = 0
+        with ThreadPoolExecutor(max_workers=ASSET_DOWNLOAD_WORKERS) as ex:
+            futures = {
+                ex.submit(_download_single_ipfs_asset, base, c, backup_path): c
+                for c in new_paths
+            }
+            for fut in as_completed(futures):
+                try:
+                    if fut.result():
+                        gained += 1
+                except Exception:
+                    pass
+        fetched += gained
+        if gained:
+            print(f"    {label}: {gained} additional asset(s)")
+        return gained
+
+    # Helper: resolve a relative ref against the directory of the file that declared it
+    def _resolve_rel_to_file(parent_clean, rel):
+        """Join rel path to parent_clean's directory, normalize, return POSIX-style clean path."""
+        if not rel or '${' in rel or '{{' in rel:
+            return None  # unresolved template variable
+        rel_norm = rel.replace('\\', '/').lstrip('./')
+        if '..' in rel_norm.split('/'):
+            # Parent traversal — skip (also rejected by safe_join later anyway)
+            return None
+        parent_dir = os.path.dirname(parent_clean).replace('\\', '/')
+        if parent_dir:
+            joined = f"{parent_dir}/{rel_norm}"
+        else:
+            joined = rel_norm
+        # Collapse any redundant slashes
+        while '//' in joined:
+            joined = joined.replace('//', '/')
+        return joined
+
     if fetched > 0:
-        second_pass = set()
-        for clean in cleans:
+        # --- Pass A: JS module/fetch chains ---
+        js_pass = set()
+        for clean in list(known):
             local = os.path.join(backup_path, clean.replace('/', os.sep))
             if not os.path.isfile(local) or not clean.endswith('.js'):
                 continue
@@ -205,23 +334,44 @@ def download_ipfs_assets(html_content, base_cid, backup_path):
                 js_matches = _RELATIVE_ASSET_RE.findall(js_text)
                 for m in js_matches:
                     rel = next((g for g in m if g), '')
-                    if rel:
-                        c = rel.lstrip('./')
-                        local_check = os.path.join(backup_path, c.replace('/', os.sep))
-                        if not os.path.isfile(local_check):
-                            second_pass.add(c)
+                    if not rel:
+                        continue
+                    c = _resolve_rel_to_file(clean, rel)
+                    if not c or c in known:
+                        continue
+                    local_check = os.path.join(backup_path, c.replace('/', os.sep))
+                    if not os.path.isfile(local_check):
+                        js_pass.add(c)
+                        known.add(c)
             except Exception:
                 pass
+        _run_pass(js_pass, 'JS import pass')
 
-        if second_pass:
-            with ThreadPoolExecutor(max_workers=ASSET_DOWNLOAD_WORKERS) as ex:
-                futures = {
-                    ex.submit(_download_single_ipfs_asset, base, c, backup_path): c
-                    for c in second_pass
-                }
-                for fut in as_completed(futures):
-                    if fut.result():
-                        fetched += 1
+        # --- Pass B: JSON manifest entries ---
+        # Scan any .json files we now have for asset-looking string values.
+        # Paths are resolved relative to each JSON's own directory so
+        # `tiles/sprites.json` → {"src": "BC/foo.png"} maps to `tiles/BC/foo.png`.
+        json_pass = set()
+        for clean in list(known):
+            if not clean.lower().endswith('.json'):
+                continue
+            local = os.path.join(backup_path, clean.replace('/', os.sep))
+            if not os.path.isfile(local):
+                continue
+            try:
+                with open(local, 'rb') as f:
+                    paths = _extract_json_asset_paths(f.read())
+            except Exception:
+                continue
+            for p in paths:
+                c = _resolve_rel_to_file(clean, p)
+                if not c or c in known:
+                    continue
+                local_check = os.path.join(backup_path, c.replace('/', os.sep))
+                if not os.path.isfile(local_check):
+                    json_pass.add(c)
+                    known.add(c)
+        _run_pass(json_pass, 'JSON manifest pass')
 
     return fetched
 
@@ -852,5 +1002,91 @@ def download_js_runtime_assets(backup_path, ipfs_cid):
                         fetched += 1
                 except Exception:
                     pass
+
+    return fetched
+
+
+@timed('assets.download_manifest_assets')
+def download_manifest_assets(backup_path, ipfs_cid, on_progress=None):
+    """Scan all .json files in backup_path for asset-looking paths and fetch missing ones.
+
+    Designed for manifest files like sprites.json that list dozens or hundreds of
+    sibling assets ({"src": "BC/T_30x30.png"}). Runs after initial asset download
+    and JS scanning so manifests that were pulled in by earlier passes get
+    followed here.
+
+    Paths are resolved relative to the manifest's own directory. Returns count
+    of newly downloaded assets.
+    """
+    def log(msg):
+        if on_progress:
+            on_progress(msg)
+
+    base = ipfs_cid.split('?')[0].rstrip('/')
+
+    manifest_paths = []
+    backup_abs = os.path.abspath(backup_path)
+    for root, dirs, files in os.walk(backup_path):
+        for fname in files:
+            if not fname.lower().endswith('.json'):
+                continue
+            # Skip our own metadata/management files — they're not asset manifests
+            if fname in ('metadata.json', 'token_uri.json', 'ipfs_manifest.json'):
+                continue
+            full = os.path.join(root, fname)
+            rel_posix = os.path.relpath(full, backup_abs).replace(os.sep, '/')
+            manifest_paths.append((full, rel_posix))
+
+    if not manifest_paths:
+        return 0
+
+    to_fetch = []
+    seen = set()
+    for full, rel_posix in manifest_paths:
+        try:
+            with open(full, 'rb') as f:
+                data = f.read()
+        except Exception:
+            continue
+        paths = _extract_json_asset_paths(data)
+        if not paths:
+            continue
+
+        parent_dir = os.path.dirname(rel_posix)
+        for p in paths:
+            if '${' in p or '{{' in p:
+                continue
+            p_norm = p.replace('\\', '/').lstrip('./')
+            if '..' in p_norm.split('/'):
+                continue
+            joined = f"{parent_dir}/{p_norm}" if parent_dir else p_norm
+            while '//' in joined:
+                joined = joined.replace('//', '/')
+
+            if joined in seen:
+                continue
+            seen.add(joined)
+
+            local = os.path.join(backup_path, joined.replace('/', os.sep))
+            if os.path.isfile(local) and os.path.getsize(local) > 0:
+                continue
+            to_fetch.append(joined)
+
+    if not to_fetch:
+        return 0
+
+    log(f"  Found {len(to_fetch)} manifest-referenced asset(s) to fetch")
+    fetched = 0
+    with ThreadPoolExecutor(max_workers=ASSET_DOWNLOAD_WORKERS) as ex:
+        futures = {
+            ex.submit(_download_single_ipfs_asset, base, clean, backup_path): clean
+            for clean in to_fetch
+        }
+        for fut in as_completed(futures):
+            try:
+                if fut.result():
+                    fetched += 1
+            except Exception:
+                pass
 
     return fetched

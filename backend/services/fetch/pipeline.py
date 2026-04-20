@@ -18,7 +18,7 @@ from backend.services.fetch.http import fetch, format_size
 from backend.services.fetch.assets import (
     download_html_art, download_ipfs_assets, crawl_ipfs_directory,
     download_http_assets, download_js_runtime_assets,
-    download_root_relative_assets,
+    download_root_relative_assets, download_manifest_assets,
 )
 from backend.services.fetch.localize import localize_single
 from backend.services.fetch.injection import (
@@ -134,6 +134,9 @@ def download_missing_html(dry_run=False, limit=None):
             crawl_count = crawl_ipfs_directory(anim_cid, backup_path)
             if crawl_count:
                 print(f"    IPFS crawl: {crawl_count} additional file(s)")
+            manifest_count = download_manifest_assets(backup_path, anim_cid)
+            if manifest_count:
+                print(f"    Manifest pass: {manifest_count} additional file(s)")
 
         if not anim_cid and url.startswith('http'):
             root_count = download_root_relative_assets(content, url, backup_path)
@@ -727,6 +730,14 @@ def _download_relative_assets(urls, fetched_source, fetched_content, fetched_ext
         if crawl_count:
             log(f"IPFS crawl: {crawl_count} additional file(s)")
             result['actions'].append(f'IPFS crawl: {crawl_count} additional file(s)')
+
+        # Manifest-follow pass: scan any .json we now have (sprite sheets,
+        # atlases, tile maps) for listed assets the earlier passes missed.
+        log("Scanning JSON manifests for referenced assets...")
+        manifest_count = download_manifest_assets(backup_path, ipfs_cid, on_progress=log)
+        if manifest_count:
+            log(f"Manifest pass: {manifest_count} additional file(s)")
+            result['actions'].append(f'Manifest pass: {manifest_count} additional file(s)')
     elif source_url.startswith('http'):
         log("Scanning HTML for CDN assets...")
         resolved_source, _ = resolve_url(source_url)
